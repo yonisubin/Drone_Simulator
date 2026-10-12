@@ -52,11 +52,29 @@ class GroundConfig:
 
 
 @dataclass(frozen=True)
+class WindConfig:
+    steady: tuple[float, float, float]
+    gust_intensity: float
+    gust_vertical_ratio: float
+    gust_timescale: float
+    shear_exponent: float
+    reference_height: float
+    seed: int
+
+
+@dataclass(frozen=True)
+class EnvironmentConfig:
+    ground_altitude: float
+    temperature_offset: float
+    gravity_varies_with_altitude: bool
+    wind: WindConfig
+
+
+@dataclass(frozen=True)
 class SimConfig:
     physics_hz: int
     firmware_hz: int
     gravity: float
-    start_altitude: float
 
     def __post_init__(self) -> None:
         if self.physics_hz % self.firmware_hz != 0:
@@ -77,6 +95,7 @@ class DroneConfig:
     motor: MotorConfig
     aero: AeroConfig
     ground: GroundConfig
+    environment: EnvironmentConfig
     sim: SimConfig
 
 
@@ -86,6 +105,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
 
     frame = raw["frame"]
     motor = raw["motor"]
+    env = raw["environment"]
+    wind = env["wind"]
     return DroneConfig(
         frame=FrameConfig(
             mass=float(frame["mass"]),
@@ -101,10 +122,23 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
         ),
         aero=AeroConfig(**{k: float(v) for k, v in raw["aero"].items()}),
         ground=GroundConfig(**{k: float(v) for k, v in raw["ground"].items()}),
+        environment=EnvironmentConfig(
+            ground_altitude=float(env["ground_altitude"]),
+            temperature_offset=float(env["temperature_offset"]),
+            gravity_varies_with_altitude=bool(env["gravity_varies_with_altitude"]),
+            wind=WindConfig(
+                steady=tuple(float(v) for v in wind["steady"]),
+                gust_intensity=float(wind["gust_intensity"]),
+                gust_vertical_ratio=float(wind["gust_vertical_ratio"]),
+                gust_timescale=float(wind["gust_timescale"]),
+                shear_exponent=float(wind["shear_exponent"]),
+                reference_height=float(wind["reference_height"]),
+                seed=int(wind["seed"]),
+            ),
+        ),
         sim=SimConfig(
             physics_hz=int(raw["sim"]["physics_hz"]),
             firmware_hz=int(raw["sim"]["firmware_hz"]),
             gravity=float(raw["sim"]["gravity"]),
-            start_altitude=float(raw["sim"]["start_altitude"]),
         ),
     )

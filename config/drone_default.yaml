@@ -30,8 +30,20 @@ ground:
   crash_speed: 3.0              # m/s, vertical impact speed above which the drone is crashed
   crash_tilt_deg: 60.0          # deg, touching the ground tilted more than this = crashed
 
+environment:
+  ground_altitude: 0.0          # m above sea level of the ground plane (try 3000 for thin air)
+  temperature_offset: 0.0       # K added to the ISA standard temperature (hot/cold day)
+  gravity_varies_with_altitude: false   # true: g scales with (R_earth / (R_earth + h))^2
+  wind:
+    steady: [0.0, 0.0, 0.0]     # m/s, world ENU, at reference_height
+    gust_intensity: 0.0         # m/s, std dev of horizontal gusts (0 = no turbulence)
+    gust_vertical_ratio: 0.3    # vertical gust std = ratio * gust_intensity
+    gust_timescale: 2.0         # s, correlation time of gusts
+    shear_exponent: 0.14        # power-law wind profile; 0 = same wind at all heights
+    reference_height: 10.0      # m above ground where `steady` applies
+    seed: 0                     # RNG seed for reproducible gusts
+
 sim:
   physics_hz: 1000              # rigid-body integration rate
   firmware_hz: 500              # flight-controller loop rate (must divide physics_hz)
-  gravity: 9.81                 # m/s^2
-  start_altitude: 0.0           # m above sea level of the ground plane
+  gravity: 9.81                 # m/s^2 at sea level

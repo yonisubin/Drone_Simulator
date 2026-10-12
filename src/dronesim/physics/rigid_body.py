@@ -87,6 +87,7 @@ class RigidBody:
         f_w = np.zeros(3) if force_world is None else np.asarray(force_world, dtype=float)
 
         x = self.state.pack()
+        prev_xy = x[0:2].copy()
         k1 = self._derivative(x, f_b, t_b, f_w)
         k2 = self._derivative(x + 0.5 * dt * k1, f_b, t_b, f_w)
         k3 = self._derivative(x + 0.5 * dt * k2, f_b, t_b, f_w)
@@ -95,16 +96,18 @@ class RigidBody:
         x[6:10] = quat_normalize(x[6:10])
         self.state = RigidBodyState.unpack(x)
 
-        self._resolve_ground(dt, f_b, f_w)
+        self._resolve_ground(dt, f_b, f_w, prev_xy)
 
-    def _resolve_ground(self, dt: float, force_body: np.ndarray, force_world: np.ndarray) -> None:
+    def _resolve_ground(self, dt: float, force_body: np.ndarray, force_world: np.ndarray,
+                        prev_xy: np.ndarray) -> None:
         s = self.state
         if s.position[2] > 0.0:
             self.on_ground = False
             return
 
         tilt = tilt_angle(s.quat)
-        if not self.on_ground:  # new touchdown
+        was_on_ground = self.on_ground
+        if not was_on_ground:  # new touchdown
             self.last_impact_speed = max(0.0, -s.velocity[2])
             if self.last_impact_speed > self.ground.crash_speed:
                 self._crash()
@@ -122,9 +125,14 @@ class RigidBody:
         normal = max(0.0, self.mass * self.gravity - applied_z)
         v_h = s.velocity[:2]
         speed = np.linalg.norm(v_h)
-        if speed > 0.0:
-            dv = min(speed, self.ground.friction * normal / self.mass * dt)
-            s.velocity[:2] = v_h * (1.0 - dv / speed)
+        max_dv = self.ground.friction * normal / self.mass * dt
+        if speed <= max_dv:
+            # Static friction holds: no sliding this step, undo the integrator's tiny creep.
+            s.velocity[:2] = 0.0
+            if was_on_ground:
+                s.position[:2] = prev_xy
+        else:
+            s.velocity[:2] = v_h * (1.0 - max_dv / speed)
 
         s.omega *= np.exp(-self.ground.angular_damping * dt)
 
