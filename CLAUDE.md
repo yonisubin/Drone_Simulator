@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Manual keyboard control, in **RAW** mode (per-motor commands) or **STABILIZED** mode (stick commands go through the flight controller). Toggle between them with `M`.
 - Scripted **missions** from YAML files in `missions/`, or from a Python mission API.
 
-The project is built in stages, following the plan in `docs/PLAN.md`. Stage 0 (skeleton) and Stage 1 (rigid-body physics) are done.
+The project is built in stages, following the plan in `docs/PLAN.md`. Stages 0–2 are done: the skeleton, the rigid-body physics, and the motor/propeller model.
 
 ## Commands
 
@@ -49,6 +49,8 @@ Supporting modules:
 - Attitude is a quaternion `[w, x, y, z]` rotating body to world. Euler angles are ZYX `(roll, pitch, yaw)`. Positive pitch is nose **down** because of the FLU axes.
 - Quaternion and rotation helpers live in `src/dronesim/math3d.py`, shared by physics and firmware. Don't duplicate them.
 - `RigidBody.step()` adds gravity itself. Callers pass thrust as `force_body` and drag or other world forces as `force_world`.
+- `physics/drone.py` `DronePhysics` is the physics entry point for the rest of the sim. Each step it takes 4 motor commands, a `density_ratio`, and optional external force/torque.
+- Default motor order: 0 = front-right (CCW), 1 = rear-left (CCW), 2 = front-left (CW), 3 = rear-right (CW). A CCW rotor yaws the frame CW, and vice versa.
 - `position[2]` is height above ground, and the ground is the plane z = 0. A crashed body stays frozen until `reset()`.
 - All tunable parameters (mass, inertia, motor constants, layout, aero, rates) live in `config/drone_default.yaml`. `src/dronesim/config.py` loads them into frozen dataclasses. Don't hardcode physical constants in modules.
 - Motor numbering and spin directions are defined by `motor.layout` in the config (X-frame). The mixer and the physics must both derive geometry from it.
