@@ -4,3 +4,19 @@ __pycache__/
 .pytest_cache/
 telemetry*.csv
 .scratch/
+# LaTeX build artifacts (docs/report)
+docs/report/*.aux
+docs/report/*.bbl
+docs/report/*.bcf
+docs/report/*.blg
+docs/report/*.fdb_latexmk
+docs/report/*.fls
+docs/report/*.lof
+docs/report/*.log
+docs/report/*.lot
+docs/report/*.out
+docs/report/*.run.xml
+docs/report/*.toc
+docs/report/main.pdf
+docs/report/*-SAVE-ERROR
+docs/report/build.log

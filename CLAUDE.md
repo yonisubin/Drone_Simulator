@@ -15,6 +15,14 @@ The project is built in stages, following the plan in `docs/PLAN.md`.
 - All stages 0–8 are done. Stage 8 added: telemetry plots, telemetry recording from the viewer, the F1 live-tuning panel, replay, motor-failure injection, ground effect, and an optional battery model.
 - Deliberately not done: gamepad input (untestable here) and a C export of the firmware.
 - `README.md` is the user-facing guide to running the sim and its controls. Keep it in sync when adding keys or modes.
+- `docs/report/` holds the LaTeX capstone report; the built copy is `docs/Drone_Sim_Capstone_Report.pdf`.
+  - Every figure and every measured number in it comes from `docs/report/figures/make_figures.py`, which writes the PDFs plus `results.tex`: `\Res...` macros used in the prose. Never type a measured number into the `.tex` by hand.
+  - Regenerate one figure with `python docs/report/figures/make_figures.py circle`, or only the macros with `... none`. Then run `cd docs/report && latexmk -pdf main.tex`, using MiKTeX with biber.
+  - `siunitx` is broken on this MiKTeX, so use the report's `\unit{}` macro.
+  - Copy `main.pdf` to `docs/Drone_Sim_Capstone_Report.pdf` after rebuilding.
+- `docs/DESIGN.md` explains the architecture, the design decisions and the physics and control equations.
+  - Update it when you change a model, a loop structure, or a default that it quotes; it cites config values and measured results.
+  - Its mermaid diagrams can be checked with `npx @mermaid-js/mermaid-cli -i docs/DESIGN.md -o .scratch/x.md`.
 
 ## Commands
 

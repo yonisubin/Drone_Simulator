@@ -1,0 +1,364 @@
+% References for the capstone report. Only established, verifiable sources.
+
+% --- Multirotor modelling and control -------------------------------------------------------
+@article{mahony2012multirotor,
+  author  = {Mahony, Robert and Kumar, Vijay and Corke, Peter},
+  title   = {Multirotor Aerial Vehicles: Modeling, Estimation, and Control of Quadrotor},
+  journal = {IEEE Robotics \& Automation Magazine},
+  year    = {2012},
+  volume  = {19},
+  number  = {3},
+  pages   = {20--32}
+}
+
+@book{beard2012small,
+  author    = {Beard, Randal W. and McLain, Timothy W.},
+  title     = {Small Unmanned Aircraft: Theory and Practice},
+  publisher = {Princeton University Press},
+  address   = {Princeton, NJ},
+  year      = {2012}
+}
+
+@inproceedings{bouabdallah2004design,
+  author    = {Bouabdallah, Samir and Murrieri, Pierpaolo and Siegwart, Roland},
+  title     = {Design and Control of an Indoor Micro Quadrotor},
+  booktitle = {Proceedings of the IEEE International Conference on Robotics and Automation (ICRA)},
+  year      = {2004},
+  pages     = {4393--4398}
+}
+
+@phdthesis{bouabdallah2007thesis,
+  author = {Bouabdallah, Samir},
+  title  = {Design and Control of Quadrotors with Application to Autonomous Flying},
+  school = {{\'E}cole Polytechnique F{\'e}d{\'e}rale de Lausanne (EPFL)},
+  year   = {2007}
+}
+
+@inproceedings{hoffmann2007quadrotor,
+  author    = {Hoffmann, Gabriel M. and Huang, Haomiao and Waslander, Steven L. and Tomlin, Claire J.},
+  title     = {Quadrotor Helicopter Flight Dynamics and Control: Theory and Experiment},
+  booktitle = {Proceedings of the AIAA Guidance, Navigation, and Control Conference},
+  year      = {2007},
+  note      = {AIAA 2007-6461}
+}
+
+@inproceedings{lee2010geometric,
+  author    = {Lee, Taeyoung and Leok, Melvin and McClamroch, N. Harris},
+  title     = {Geometric Tracking Control of a Quadrotor {UAV} on {SE(3)}},
+  booktitle = {Proceedings of the 49th IEEE Conference on Decision and Control (CDC)},
+  year      = {2010},
+  pages     = {5420--5425}
+}
+
+@inproceedings{mellinger2011minimum,
+  author    = {Mellinger, Daniel and Kumar, Vijay},
+  title     = {Minimum Snap Trajectory Generation and Control for Quadrotors},
+  booktitle = {Proceedings of the IEEE International Conference on Robotics and Automation (ICRA)},
+  year      = {2011},
+  pages     = {2520--2525}
+}
+
+@article{faessler2018differential,
+  author  = {Faessler, Matthias and Franchi, Antonio and Scaramuzza, Davide},
+  title   = {Differential Flatness of Quadrotor Dynamics Subject to Rotor Drag for Accurate Tracking of High-Speed Trajectories},
+  journal = {IEEE Robotics and Automation Letters},
+  year    = {2018},
+  volume  = {3},
+  number  = {2},
+  pages   = {620--626}
+}
+
+@inproceedings{martin2010true,
+  author    = {Martin, Philippe and Sala{\"u}n, Erwan},
+  title     = {The True Role of Accelerometer Feedback in Quadrotor Control},
+  booktitle = {Proceedings of the IEEE International Conference on Robotics and Automation (ICRA)},
+  year      = {2010},
+  pages     = {1623--1629}
+}
+
+@inproceedings{mueller2014stability,
+  author    = {Mueller, Mark W. and D'Andrea, Raffaello},
+  title     = {Stability and Control of a Quadrocopter Despite the Complete Loss of One, Two, or Three Propellers},
+  booktitle = {Proceedings of the IEEE International Conference on Robotics and Automation (ICRA)},
+  year      = {2014},
+  pages     = {45--52}
+}
+
+% --- Rotor aerodynamics -------------------------------------------------------------------------
+@book{leishman2006principles,
+  author    = {Leishman, J. Gordon},
+  title     = {Principles of Helicopter Aerodynamics},
+  edition   = {2},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {2006}
+}
+
+@techreport{cheeseman1955ground,
+  author      = {Cheeseman, I. C. and Bennett, W. E.},
+  title       = {The Effect of the Ground on a Helicopter Rotor in Forward Flight},
+  institution = {Aeronautical Research Council},
+  type        = {Reports and Memoranda},
+  number      = {3021},
+  year        = {1955}
+}
+
+% --- Rigid-body mechanics, rotations, numerics ---------------------------------------------------
+@book{goldstein2002classical,
+  author    = {Goldstein, Herbert and Poole, Charles P. and Safko, John L.},
+  title     = {Classical Mechanics},
+  edition   = {3},
+  publisher = {Addison-Wesley},
+  year      = {2002}
+}
+
+@book{kuipers1999quaternions,
+  author    = {Kuipers, Jack B.},
+  title     = {Quaternions and Rotation Sequences: A Primer with Applications to Orbits, Aerospace, and Virtual Reality},
+  publisher = {Princeton University Press},
+  address   = {Princeton, NJ},
+  year      = {1999}
+}
+
+@article{shepperd1978quaternion,
+  author  = {Shepperd, Stanley W.},
+  title   = {Quaternion from Rotation Matrix},
+  journal = {Journal of Guidance and Control},
+  year    = {1978},
+  volume  = {1},
+  number  = {3},
+  pages   = {223--224}
+}
+
+@article{shoemake1985animating,
+  author  = {Shoemake, Ken},
+  title   = {Animating Rotation with Quaternion Curves},
+  journal = {ACM SIGGRAPH Computer Graphics},
+  year    = {1985},
+  volume  = {19},
+  number  = {3},
+  pages   = {245--254}
+}
+
+@book{butcher2016numerical,
+  author    = {Butcher, John C.},
+  title     = {Numerical Methods for Ordinary Differential Equations},
+  edition   = {3},
+  publisher = {Wiley},
+  address   = {Chichester},
+  year      = {2016}
+}
+
+@online{fiedler2004timestep,
+  author  = {Fiedler, Glenn},
+  title   = {Fix Your Timestep!},
+  year    = {2004},
+  url     = {https://gafferongames.com/post/fix_your_timestep/},
+  organization = {Gaffer On Games}
+}
+
+% --- Atmosphere and wind ------------------------------------------------------------------------
+@techreport{ussa1976,
+  author      = {{NOAA, NASA, and U.S. Air Force}},
+  title       = {U.S. Standard Atmosphere, 1976},
+  institution = {U.S. Government Printing Office},
+  address     = {Washington, D.C.},
+  number      = {NOAA-S/T 76-1562},
+  year        = {1976}
+}
+
+@manual{iso2533,
+  organization = {International Organization for Standardization},
+  title        = {{ISO} 2533:1975 Standard Atmosphere},
+  year         = {1975},
+  address      = {Geneva}
+}
+
+@article{peterson1978power,
+  author  = {Peterson, Erik W. and Hennessey, Joseph P.},
+  title   = {On the Use of Power Laws for Estimates of Wind Power Potential},
+  journal = {Journal of Applied Meteorology},
+  year    = {1978},
+  volume  = {17},
+  number  = {3},
+  pages   = {390--394}
+}
+
+@techreport{milf8785c,
+  author      = {{U.S. Department of Defense}},
+  title       = {Military Specification: Flying Qualities of Piloted Airplanes},
+  institution = {U.S. Department of Defense},
+  number      = {MIL-F-8785C},
+  year        = {1980}
+}
+
+@article{uhlenbeck1930theory,
+  author  = {Uhlenbeck, George E. and Ornstein, Leonard S.},
+  title   = {On the Theory of the {B}rownian Motion},
+  journal = {Physical Review},
+  year    = {1930},
+  volume  = {36},
+  number  = {5},
+  pages   = {823--841}
+}
+
+@article{gillespie1996exact,
+  author  = {Gillespie, Daniel T.},
+  title   = {Exact Numerical Simulation of the {O}rnstein-{U}hlenbeck Process and its Integral},
+  journal = {Physical Review E},
+  year    = {1996},
+  volume  = {54},
+  number  = {2},
+  pages   = {2084--2091}
+}
+
+% --- Batteries ----------------------------------------------------------------------------------
+@article{tremblay2009experimental,
+  author  = {Tremblay, Olivier and Dessaint, Louis-A.},
+  title   = {Experimental Validation of a Battery Dynamic Model for {EV} Applications},
+  journal = {World Electric Vehicle Journal},
+  year    = {2009},
+  volume  = {3},
+  number  = {2},
+  pages   = {289--298}
+}
+
+% --- Navigation and estimation ------------------------------------------------------------------
+@article{kalman1960new,
+  author  = {Kalman, Rudolph E.},
+  title   = {A New Approach to Linear Filtering and Prediction Problems},
+  journal = {Journal of Basic Engineering},
+  year    = {1960},
+  volume  = {82},
+  number  = {1},
+  pages   = {35--45}
+}
+
+@article{mahony2008nonlinear,
+  author  = {Mahony, Robert and Hamel, Tarek and Pflimlin, Jean-Michel},
+  title   = {Nonlinear Complementary Filters on the Special Orthogonal Group},
+  journal = {IEEE Transactions on Automatic Control},
+  year    = {2008},
+  volume  = {53},
+  number  = {5},
+  pages   = {1203--1218}
+}
+
+@book{titterton2004strapdown,
+  author    = {Titterton, David H. and Weston, John L.},
+  title     = {Strapdown Inertial Navigation Technology},
+  edition   = {2},
+  publisher = {The Institution of Engineering and Technology},
+  address   = {Stevenage},
+  year      = {2004}
+}
+
+@book{groves2013principles,
+  author    = {Groves, Paul D.},
+  title     = {Principles of {GNSS}, Inertial, and Multisensor Integrated Navigation Systems},
+  edition   = {2},
+  publisher = {Artech House},
+  address   = {Boston},
+  year      = {2013}
+}
+
+@online{premerlani2009dcm,
+  author = {Premerlani, William and Bizard, Paul},
+  title  = {Direction Cosine Matrix {IMU}: Theory},
+  year   = {2009},
+  note   = {DIY Drones / ArduPilot project technical note}
+}
+
+% --- Feedback control ---------------------------------------------------------------------------
+@book{astrom2008feedback,
+  author    = {{\AA}str{\"o}m, Karl Johan and Murray, Richard M.},
+  title     = {Feedback Systems: An Introduction for Scientists and Engineers},
+  publisher = {Princeton University Press},
+  address   = {Princeton, NJ},
+  year      = {2008}
+}
+
+@book{astrom2006advanced,
+  author    = {{\AA}str{\"o}m, Karl Johan and H{\"a}gglund, Tore},
+  title     = {Advanced {PID} Control},
+  publisher = {ISA -- The Instrumentation, Systems, and Automation Society},
+  address   = {Research Triangle Park, NC},
+  year      = {2006}
+}
+
+% --- Simulators and open-source flight stacks ---------------------------------------------------
+@inproceedings{meier2015px4,
+  author    = {Meier, Lorenz and Honegger, Dominik and Pollefeys, Marc},
+  title     = {{PX4}: A Node-Based Multithreaded Open Source Robotics Framework for Deeply Embedded Platforms},
+  booktitle = {Proceedings of the IEEE International Conference on Robotics and Automation (ICRA)},
+  year      = {2015},
+  pages     = {6235--6240}
+}
+
+@inproceedings{koenig2004gazebo,
+  author    = {Koenig, Nathan and Howard, Andrew},
+  title     = {Design and Use Paradigms for {G}azebo, an Open-Source Multi-Robot Simulator},
+  booktitle = {Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)},
+  year      = {2004},
+  pages     = {2149--2154}
+}
+
+@incollection{furrer2016rotors,
+  author    = {Furrer, Fadri and Burri, Michael and Achtelik, Markus and Siegwart, Roland},
+  title     = {{RotorS}---A Modular {G}azebo {MAV} Simulator Framework},
+  booktitle = {Robot Operating System ({ROS}): The Complete Reference (Volume 1)},
+  editor    = {Koubaa, Anis},
+  publisher = {Springer},
+  year      = {2016},
+  pages     = {595--625}
+}
+
+@inproceedings{shah2018airsim,
+  author    = {Shah, Shital and Dey, Debadeepta and Lovett, Chris and Kapoor, Ashish},
+  title     = {{AirSim}: High-Fidelity Visual and Physical Simulation for Autonomous Vehicles},
+  booktitle = {Field and Service Robotics},
+  publisher = {Springer},
+  year      = {2018},
+  pages     = {621--635}
+}
+
+@inproceedings{song2020flightmare,
+  author    = {Song, Yunlong and Naji, Selim and Kaufmann, Elia and Loquercio, Antonio and Scaramuzza, Davide},
+  title     = {Flightmare: A Flexible Quadrotor Simulator},
+  booktitle = {Proceedings of the Conference on Robot Learning (CoRL)},
+  year      = {2020}
+}
+
+% --- Software -----------------------------------------------------------------------------------
+@article{harris2020numpy,
+  author  = {Harris, Charles R. and Millman, K. Jarrod and van der Walt, St{\'e}fan J. and others},
+  title   = {Array Programming with {NumPy}},
+  journal = {Nature},
+  year    = {2020},
+  volume  = {585},
+  pages   = {357--362}
+}
+
+@article{hunter2007matplotlib,
+  author  = {Hunter, John D.},
+  title   = {Matplotlib: A {2D} Graphics Environment},
+  journal = {Computing in Science \& Engineering},
+  year    = {2007},
+  volume  = {9},
+  number  = {3},
+  pages   = {90--95}
+}
+
+@online{panda3d,
+  author       = {{Carnegie Mellon University Entertainment Technology Center}},
+  title        = {Panda3D: Open-Source Framework for 3D Rendering and Games},
+  url          = {https://www.panda3d.org},
+  organization = {Panda3D project}
+}
+
+@online{ursina,
+  author = {Pokepetter},
+  title  = {Ursina Engine},
+  url    = {https://www.ursinaengine.org},
+  note   = {Python game engine built on Panda3D}
+}

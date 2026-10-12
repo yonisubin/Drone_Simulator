@@ -1,0 +1,152 @@
+% Capstone project report: Drone Sim.
+% Build:  latexmk -pdf main.tex   (from docs/report; needs biber)
+% Figures and the numbers quoted in the text come from figures/make_figures.py.
+
+\documentclass[11pt,a4paper,oneside]{report}
+
+% ---- Edit these for your submission ------------------------------------------------------
+\newcommand{\ReportTitle}{Drone Sim}
+\newcommand{\ReportSubtitle}{A Physics-Based Quadcopter Simulator with Embedded-Style\\Flight-Control Firmware, State Estimation and Mission Scripting}
+\newcommand{\ReportAuthor}{Yoni}
+\newcommand{\ReportProgramme}{[Degree programme]}
+\newcommand{\ReportInstitution}{[University / Department]}
+\newcommand{\ReportSupervisor}{[Supervisor]}
+\newcommand{\ReportDate}{October 2026}
+% -------------------------------------------------------------------------------------------
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.5cm,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,tabularx,longtable,array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption,subcaption}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,fit,backgrounds,3d,decorations.pathreplacing}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[backend=biber,style=ieee,sorting=none,maxnames=4]{biblatex}
+\addbibresource{references.bib}
+\setcounter{biburlnumpenalty}{100}  % allow long URLs to break in the bibliography
+\setcounter{biburlucpenalty}{100}
+\setcounter{biburllcpenalty}{100}
+\usepackage[hidelinks]{hyperref}
+\usepackage[nameinlink,capitalise]{cleveref}
+
+\graphicspath{{figures/}}
+\input{figures/results.tex}
+
+% ---- Notation and helpers ---------------------------------------------------------------------
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\unit}[1]{\ensuremath{\,\mathrm{#1}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\quat}{\vect{q}}
+\newcommand{\qmul}{\otimes}
+\newcommand{\Rot}{\mathbf{R}}
+\newcommand{\Inertia}{\mathbf{I}}
+\newcommand{\dd}{\mathrm{d}}
+\DeclareMathOperator{\sat}{sat}
+\DeclareMathOperator{\atantwo}{atan2}
+
+\definecolor{blk}{HTML}{2a78d6}
+\definecolor{org}{HTML}{eb6834}
+\definecolor{aqu}{HTML}{1baf7a}
+\definecolor{ylw}{HTML}{eda100}
+\definecolor{ink2}{HTML}{52514e}
+\definecolor{codebg}{HTML}{f6f6f4}
+
+\lstdefinestyle{code}{
+  basicstyle=\ttfamily\small, backgroundcolor=\color{codebg}, frame=single, rulecolor=\color{black!15},
+  keywordstyle=\color{blk}\bfseries, commentstyle=\color{ink2}\itshape, stringstyle=\color{org},
+  showstringspaces=false, breaklines=true, columns=fullflexible, xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=8pt, belowskip=8pt}
+\lstset{style=code}
+\lstdefinelanguage{yaml}{morekeywords={true,false}, morecomment=[l]{\#}, morestring=[b]"}
+
+\newenvironment{keyconcept}[1]
+  {\par\smallskip\noindent\begin{tikzpicture}\node[draw=blk!60,fill=blk!5,rounded corners=2pt,inner sep=7pt,text width=\dimexpr\linewidth-15pt\relax]\bgroup\small\textbf{Key concept: #1.}~}
+  {\egroup;\end{tikzpicture}\par\smallskip}
+
+\newenvironment{decision}[1]
+  {\par\smallskip\noindent\begin{tikzpicture}\node[draw=org!70,fill=org!5,rounded corners=2pt,inner sep=7pt,text width=\dimexpr\linewidth-15pt\relax]\bgroup\small\textbf{Design decision: #1.}~}
+  {\egroup;\end{tikzpicture}\par\smallskip}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small\ReportTitle}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\makeatletter
+\setlength{\@fptop}{0pt}    % float-only pages: start at the top instead of centring vertically
+\setlength{\@fpsep}{14pt}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
+\setlength{\parskip}{3pt}
+\captionsetup{font=small,labelfont=bf}
+\hypersetup{pdftitle={\ReportTitle: Capstone Report},pdfauthor={\ReportAuthor}}
+
+\begin{document}
+
+% ---- Title page -----------------------------------------------------------------------------------
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  {\large Capstone Project Report\par}
+  \vspace{1.2cm}
+  {\Huge\bfseries \ReportTitle\par}
+  \vspace{0.6cm}
+  {\Large \ReportSubtitle\par}
+  \vspace{1.5cm}
+  \begin{tikzpicture}[scale=1.1]
+    \foreach \a/\c in {45/blk,135/org,225/blk,315/org} {
+      \draw[line width=3pt,black!70] (0,0) -- (\a:1.6);
+      \fill[\c!25,draw=\c] (\a:1.6) circle (0.55);
+      \fill[black!80] (\a:1.6) circle (0.09);
+    }
+    \fill[black!75,rounded corners=3pt] (-0.45,-0.3) rectangle (0.45,0.3);
+    \fill[red!70!black] (0.45,-0.12) rectangle (0.62,0.12);
+  \end{tikzpicture}
+  \vfill
+  {\large \ReportAuthor\par}
+  \vspace{0.3cm}
+  {\ReportProgramme\par}
+  {\ReportInstitution\par}
+  \vspace{0.3cm}
+  {Supervisor: \ReportSupervisor\par}
+  \vspace{0.8cm}
+  {\ReportDate\par}
+\end{titlepage}
+
+\pagenumbering{roman}
+\input{chapters/00_frontmatter}
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+
+\input{chapters/01_introduction}
+\input{chapters/02_background}
+\input{chapters/03_methodology}
+\input{chapters/04_architecture}
+\input{chapters/05_physics}
+\input{chapters/06_firmware}
+\input{chapters/07_tooling}
+\input{chapters/08_results}
+\input{chapters/09_discussion}
+\input{chapters/10_conclusion}
+
+\printbibliography[heading=bibintoc,title={References}]
+
+\appendix
+\input{chapters/appendices}
+
+\end{document}

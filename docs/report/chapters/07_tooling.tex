@@ -1,0 +1,83 @@
+\chapter{Visualisation and Analysis Tools}\label{ch:tooling}
+
+A simulator built for understanding must make its internal state visible. This chapter describes
+the 3D viewer and the tools that record, plot, replay and modify flights.
+
+% ==================================================================================================
+\section{The 3D viewer}\label{sec:tooling-viewer}
+
+The viewer uses the Ursina engine \cite{ursina}, a Python layer over Panda3D \cite{panda3d}. It
+draws a ground grid, sky, a height pole marked every \(5\unit{m}\), the vehicle, its ground shadow,
+a trail of its recent path and an arrow showing the wind at the vehicle. The 3D model is built from
+the same configuration as the physics: arm angles, motor positions and spin directions come from
+the motor layout, the front arms and a nose marker are red, propellers are coloured by spin
+direction, and a translucent disc on each rotor becomes more opaque as the rotor speeds up, so the
+viewer shows the motor speeds the physics is actually using.
+
+\paragraph{Coordinate conversion.} Ursina configures Panda3D as a \emph{left-handed} frame with
+\(y\) up, whereas the simulator is right-handed with \(z\) up. Mapping physics \((x, y, z)\) to
+Ursina \((x, z, y)\) --- a single axis swap --- is exactly the handedness flip required, so physical
+geometry is preserved. Rotations are converted as \(\Rot' = \mathbf P\Rot\mathbf P\), where
+\(\mathbf P\) is the swap permutation, and are passed to the engine as full transformation
+matrices in its row-vector convention, never as Euler angles, which avoids any ambiguity in the
+engine's angle conventions. The conversion is unit-tested independently of any window.
+
+\paragraph{Cameras and display.} A chase camera swings smoothly behind the vehicle's heading; an
+orbit camera can be rotated with the mouse; the mouse wheel zooms. The head-up display shows time
+and time scale, flight mode and pilot-specific lines (selected motor and commands in raw mode,
+flight-controller state and estimated height in stabilised modes, current mission step), height
+above ground and sea level, vertical, ground and air speed, roll, pitch and yaw, wind speed and
+direction, air density, gravity, the hover command at the current altitude, battery voltage,
+charge and current when enabled, and any injected motor faults. Four vertical bars show each
+motor's commanded speed (faint) and actual speed (bright), making the motor lag visible.
+
+\paragraph{Time control.} Pause, slow motion (down to \(1/16\)) and fast-forward (up to
+\(8\times\)) act on the simulation accumulator (\cref{sec:arch-loop}), so the physics is unaffected.
+
+% ==================================================================================================
+\section{Live tuning and fault injection}\label{sec:tooling-tuning}
+
+A tuning panel, toggled with one key, lists adjustable parameters and changes them while the
+vehicle flies: the east and north steady wind, the gust intensity, each motor's health, and the
+flight controller's roll/pitch rate gain, attitude gain and horizontal velocity gain. The panel
+modifies the live objects directly --- the environment's wind, the motors' health array, the
+controllers' gains --- so changes take effect on the next tick. Because the configuration objects
+are immutable, a gain change replaces the PID's gain record rather than editing it in place. The
+panel logic contains no graphics code and is unit-tested on its own.
+
+This makes the simulator an experimental platform: one can raise the wind until position hold
+fails, weaken a motor and watch the controller compensate, or reduce the rate gain until the
+vehicle wobbles, and see the result immediately.
+
+% ==================================================================================================
+\section{Telemetry, plotting and replay}\label{sec:tooling-telemetry}
+
+\paragraph{Recording.} The flight recorder writes one row per sample with the true state, the
+controller's estimate, its hold targets, the motor commands and speeds, the wind, the air density,
+a crash flag and the battery voltage. Headless runs sample at \(50\unit{Hz}\) of simulated time;
+the viewer samples once per rendered frame and writes the file when the window closes, however it
+is closed.
+
+\paragraph{Plotting.} A plotting tool turns a recording into a grid of small multiples
+(\cref{fig:mission}): height, path from above, horizontal position, tilt, heading, motor commands,
+wind and estimate error, with the mission steps drawn as a timeline. Each panel shows one quantity
+in one unit, never two axes on one plot; colour identifies the entity (\(x\) or \(y\), roll or
+pitch, motor number) in a fixed order, and line style identifies the source --- solid for truth,
+dashed for the estimate, dotted for the setpoint --- so that colour is never the only cue.
+
+\paragraph{Replay.} A recording can be played back in the viewer. The replay is a subclass of the
+simulation whose step writes recorded states into the world instead of integrating, so pause,
+speed control and the display work unchanged. Attitude is interpolated between samples with
+normalised linear quaternion interpolation, with the sign of the second quaternion chosen to take
+the shorter path \cite{shoemake1985animating}. An earlier approach that interpolated Euler angles
+made the replayed vehicle swing the wrong way through \(\pm180^\circ\) in the middle of a flip;
+quaternion interpolation is correct at every attitude, and a test bounds the angular step between
+replayed frames.
+
+% ==================================================================================================
+\section{Headless operation}\label{sec:tooling-headless}
+
+Any mission can be flown without graphics as fast as the processor allows. The headless runner
+prints a log of each step's completion or timeout, writes the telemetry file and returns an exit
+status (0 complete, 1 crashed or timed out, 2 invalid mission file), so missions can serve as
+automated regression tests or be run in batches.

@@ -1,0 +1,60 @@
+\chapter{Conclusion and Future Work}\label{ch:conclusion}
+
+\section{Conclusion}
+
+This project set out to build a physically faithful quadcopter simulator in which the aircraft is
+flown, as by a microcontroller, solely through its four brushless motors, and in which gravity,
+altitude and wind shape the flight. \Cref{tab:objectives} relates the outcome to the objectives of
+\cref{ch:intro}.
+
+\begin{table}[ht]
+\centering\small
+\caption{Objectives and outcomes.}\label{tab:objectives}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Objective} & \textbf{Outcome} \\ \midrule
+O1 Physics & 6-DOF rigid body, motors, ISA atmosphere, sheared and turbulent wind, drag, ground effect,
+             battery and ground contact, each verified against an independent reference
+             (\cref{tab:physics-checks}). \\
+O2 Embedded-style control & firmware separated by a hardware boundary; sees only noisy sensors;
+             outputs four motor commands at 500\,Hz. \\
+O3 Manual flight & raw per-motor, self-levelling and position-hold modes, switchable in flight with
+             bumpless hand-over. \\
+O4 Scripted manoeuvres & YAML and Python missions with ten step types including flips; headless
+             execution with telemetry. \\
+O5 Visualisation & real-time 3D viewer with display of internal state, live tuning, plots and
+             replay. \\
+O6 Verification & 173 automated tests; hover within \ResHoverZMaxErrCm\unit{cm} vertically; attitude
+             step to \ResRollFinalCompensated\(^\circ\) for a \(20^\circ\) command; wind lean within the
+             estimator's accuracy of the drag-balance prediction; all example missions completed. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Beyond meeting its objectives, the project shows how much of practical flight control lies in
+details that textbooks often pass over: the reference vector used to correct a gyro, when an
+integrator is allowed to integrate, the rate at which a correction is applied, how long a reference
+must be averaged before it is trusted, what a mixer gives up when it cannot have everything. Each
+of these surfaced as a measurable misbehaviour in simulation, which is precisely the value of a
+simulator whose every equation is visible.
+
+\section{Future work}
+
+Natural extensions, roughly in order of value, are:
+\begin{itemize}
+  \item \textbf{Hardware path.} Port the firmware layer --- already written without dependencies on
+        rendering or wall-clock time --- to C, run it on a microcontroller, and connect it to the
+        simulator in a hardware-in-the-loop configuration.
+  \item \textbf{Fault tolerance.} Implement a reduced-actuation controller that keeps a quadcopter
+        flying after a complete motor failure by giving up yaw control \cite{mueller2014stability}.
+  \item \textbf{Richer aerodynamics.} Add rotor drag and blade flapping, which dominate at higher
+        speeds \cite{faessler2018differential}, and a vortex-ring-state model for steep descents.
+  \item \textbf{Richer sensing.} Correlated GPS error, sensor latency, vibration and magnetic
+        disturbances, battery-voltage sensing for throttle compensation, and a low-voltage cut-off.
+  \item \textbf{Estimation.} Replace the complementary and per-axis filters with a full extended
+        Kalman filter \cite{groves2013principles}, and compare the two under the richer sensor models.
+  \item \textbf{Trajectory generation.} Generate smooth minimum-snap trajectories through mission
+        waypoints and exploit the existing feed-forward path \cite{mellinger2011minimum}.
+  \item \textbf{Interaction.} Gamepad input, missions that can branch on live data, and multiple
+        vehicles.
+\end{itemize}

@@ -1,0 +1,139 @@
+\chapter{Discussion}\label{ch:discussion}
+
+% ==================================================================================================
+\section{Engineering findings}\label{sec:discussion-findings}
+
+Several of the most important design decisions were not planned. Each was forced by a test that
+failed for a physical reason, which then had to be understood rather than worked around. They are
+summarised here because each illustrates a general principle of simulation or flight-control
+engineering.
+
+\paragraph{1. Friction must hold, not just slow.} \emph{Symptom:} a landed vehicle in an
+\(8\unit{m/s}\) wind crept about \(2\unit{mm}\) every two seconds. \emph{Cause:} friction was applied
+after each integration step by removing velocity, but the integrator had already moved the vehicle
+during the step. \emph{Fix:} when friction can absorb the entire horizontal velocity, also restore
+the position (\cref{sec:physics-ground}). \emph{Lesson:} constraint forces resolved outside the
+integrator need care about \emph{when} they act relative to the integration step.
+
+\paragraph{2. An accelerating quadrotor's accelerometer lies about ``down''.} \emph{Symptom:} a
+\(20^\circ\) roll command produced a true roll of over \(25^\circ\), growing to
+\ResRollFinalNaive\(^\circ\). \emph{Cause:} while accelerating sideways, the accelerometer measures
+essentially the thrust axis, so a filter assuming ``accelerometer = gravity'' believes the vehicle
+is more level than it is \cite{martin2010true}. \emph{Fix:} predict the accelerometer reading
+including the GPS-measured acceleration (\cref{sec:fw-estimator}). \emph{Lesson:} the classical
+accelerometer-as-inclinometer assumption is particularly poor for multirotors, whose thrust is
+always aligned with the body axis.
+
+\paragraph{3. Integrators learn whatever error they see.} \emph{Symptom:} after a large initial
+attitude error the estimator took about 25 seconds to settle. \emph{Cause:} the bias integrator
+absorbed the transient as if it were gyro drift. \emph{Fix:} learn the bias only when the attitude
+error is small, and increase the bias gain so that genuine bias is learned quickly
+(\cref{fig:bias-learning}). \emph{Lesson:} integral action should be enabled only in the regime where
+its model of the error source is valid.
+
+\paragraph{4. A reference must be established before it is used.} \emph{Symptom:} the vehicle
+hovered with permanent offsets of up to \(0.2\unit{m}\) vertically and horizontally. \emph{Cause:}
+home was taken from a single noisy sample; when averaging was introduced, a test that took off
+immediately averaged samples taken while climbing. \emph{Fix:} average 25 barometer and 20 GPS
+samples and refuse to take off until done --- the simulator's equivalent of a pre-arm check.
+\emph{Lesson:} real autopilots' apparently fussy pre-flight checks exist for exactly this reason.
+
+\paragraph{5. A correction applied at the wrong rate is the wrong gain.} \emph{Symptom:} heading
+drifted at about \(0.1^\circ/\mathrm{s}\). \emph{Cause:} the magnetometer correction was applied
+only on the one tick in ten when a new 50\,Hz sample arrived, making its effective gain ten times
+smaller than designed, too weak to cancel the gyro bias. \emph{Fix:} apply the latest sample every
+tick. \emph{Lesson:} in multi-rate systems a gain is only meaningful together with the rate at which
+it is applied.
+
+\paragraph{6. Feedback cannot anticipate.} \emph{Symptom:} a \(5\unit{m}\) circle was flown at a
+mean radius of \ResCircleRadiusNoff\unit{m}. \emph{Cause:} the inward centripetal acceleration
+\(v^2/r\) could only be produced by a standing tracking error. \emph{Fix:} acceleration feed-forward
+(\cref{sec:fw-feedforward}). \emph{Lesson:} for a known, moving reference, feed-forward derived from
+the trajectory --- here justified by differential flatness --- removes errors that no amount of
+feedback gain would.
+
+\paragraph{7. Integrator limits must cover the disturbances you intend to reject.}
+\emph{Symptom:} with one motor weakened by 20\,\%, ANGLE mode held a \ResFaultTiltFinalOld\(^\circ\)
+tilt and drifted. \emph{Cause:} the trim required exceeded the rate integrator's limit
+(\cref{sec:res-faults}). \emph{Fix:} raise the limit to \(40\unit{rad/s^2}\). \emph{Lesson:} anti-windup
+limits are design parameters with physical meaning, not arbitrary safety values.
+
+\paragraph{8. Never interpolate Euler angles.} \emph{Symptom:} replayed flips swung the vehicle the
+wrong way round for a frame. \emph{Cause:} linear interpolation between \(+170^\circ\) and
+\(-170^\circ\) passes through zero. \emph{Fix:} interpolate quaternions along the shorter path
+\cite{shoemake1985animating}.
+
+% ==================================================================================================
+\section{Design decisions revisited}\label{sec:discussion-decisions}
+
+\Cref{tab:decisions} collects the principal design decisions, the alternatives considered and the
+reasons for the choice.
+
+\begin{table}[ht]
+\centering\small
+\caption{Principal design decisions.}\label{tab:decisions}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{0.2\linewidth} >{\raggedright}p{0.22\linewidth} X@{}}
+\toprule
+\textbf{Decision} & \textbf{Alternative} & \textbf{Reason} \\ \midrule
+Firmware sees only sensor readings & controller reads true state & realism; the estimation problem is half of flight control \tabularnewline
+Sensor models on the physics side & sensors in firmware & enforce ``no truth in firmware'' structurally \tabularnewline
+Fixed 1\,kHz physics, 500\,Hz control & frame-rate integration & reproducibility; realistic rates; time control \tabularnewline
+RK4 integration & explicit or semi-implicit Euler & energy conservation at negligible cost \tabularnewline
+Quaternions & Euler angles & no gimbal lock or wrap; required for flips \tabularnewline
+ENU / FLU frames & NED / FRD & one z-up right-handed convention throughout \tabularnewline
+First-order motor, \(T \propto \rho\omega^2\) & ESC and electrical model & captures the dynamics that limit control; parameters available \tabularnewline
+OU gusts & Dryden filters & correct magnitude and smoothness, exact sampling, simple to verify \tabularnewline
+Mahony + per-axis Kalman & full extended Kalman filter & simpler, robust, sufficiently accurate \tabularnewline
+GPS-compensated tilt reference & gravity-only reference & avoids over-tilting while accelerating \tabularnewline
+Cascaded P/PID control & geometric or model-predictive control & standard, transparent, tunable loop by loop \tabularnewline
+Mixer in physical units & linear command-space mixing & linear plant at every throttle \tabularnewline
+Saturation priority roll/pitch \(>\) yaw \(>\) collective & uniform scaling & attitude authority is what keeps the vehicle upright \tabularnewline
+Missions judged on the estimate & judged on truth & a companion computer cannot see the truth \tabularnewline
+Python & C++ & readability and iteration speed; adequate performance \tabularnewline
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================================================================================================
+\section{Limitations}\label{sec:discussion-limitations}
+
+The simulator is deliberately simplified in several respects:
+\begin{itemize}
+  \item \textbf{Ground contact} is a single point at the centre of mass, with no landing legs,
+        bouncing or tip-over dynamics on the ground.
+  \item \textbf{Rotor aerodynamics} use static \(\omega^2\) curves only: there is no blade flapping,
+        induced (rotor) drag, translational lift or vortex-ring state in fast descents
+        \cite{leishman2006principles,faessler2018differential}, and the reaction of rotor inertia on
+        the frame during spin-up is neglected.
+  \item \textbf{Drag} is isotropic and acts at the centre of mass, so it never produces a moment.
+  \item \textbf{Sensors} have white noise and constant biases; GPS errors in reality wander slowly
+        and are correlated in time, there is no sensor latency, no magnetic disturbance and no
+        coupling of motor vibration into the accelerometer.
+  \item \textbf{The battery} has a linear open-circuit voltage curve, no temperature dependence and no
+        low-voltage collapse when empty, and its voltage is not available to the firmware, which
+        therefore cannot compensate for sag directly.
+  \item \textbf{The flight controller} cannot fly with a failed motor; that requires a dedicated
+        reduced-actuation strategy that sacrifices yaw control \cite{mueller2014stability}.
+  \item \textbf{Missions} are fixed step lists built before take-off and cannot branch on live data.
+  \item \textbf{Performance} is limited by Python to roughly 2.4 times real time headless --- ample for
+        interactive use, but far from a compiled simulator.
+\end{itemize}
+
+% ==================================================================================================
+\section{Reflections on the method}\label{sec:discussion-method}
+
+Three aspects of the methodology proved particularly valuable. First, \emph{testing physical outcomes
+rather than implementation}: every finding in \cref{sec:discussion-findings} surfaced as a failing
+assertion about the physical world (``the drone should not slide'', ``the roll should be \(20^\circ\)''),
+not as a crash. Second, \emph{staged development along the physical dependency chain}: because the
+plant was verified before the controller was written, every controller problem could be attributed
+to the controller with confidence. Third, \emph{generating the report's figures and numbers from the
+code}: it guarantees that the document and the software agree, and it caught one documentation error
+during writing --- an earlier design note had quoted a test's lower bound (\(3^\circ\)) as the tilt
+caused by a 2\,\% motor imbalance, which the figure script measured as \ResRawTiltZeropFives\(^\circ\).
+
+Not every failing test indicated a defect in the simulator; several were defects in the tests
+themselves. A conservation test once ran long enough for the tumbling body to fall to the ground, and a
+PID test once demanded more precision than its own derivative filter could deliver. Diagnosing whether the model or the
+test was wrong, rather than adjusting the threshold until the test passed, was a recurring and
+important discipline.

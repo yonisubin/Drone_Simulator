@@ -1,0 +1,97 @@
+\chapter{Introduction}\label{ch:intro}
+
+\section{Motivation}
+
+Small multirotor aircraft --- ``drones'' --- are among the most widely deployed robots in the
+world, used for photography, inspection, mapping, delivery and research. They are also a
+textbook example of a system that is \emph{unflyable without feedback control}. A quadcopter has
+no aerodynamic stability of its own: a two-percent imbalance between its motors tips it over in
+well under a second. Everything that makes it fly well happens inside a small embedded flight
+controller (FC) that, several hundred times per second, reads noisy inertial sensors, estimates
+which way is up, and decides how fast each of four motors should spin
+\cite{mahony2012multirotor,beard2012small}.
+
+Learning how that works is difficult on real hardware. Crashes are expensive and dangerous,
+the internal state of the aircraft is invisible, and environmental conditions such as wind,
+altitude and battery state cannot be controlled or repeated. Simulation removes these obstacles,
+but general-purpose robotics simulators such as Gazebo with RotorS
+\cite{koenig2004gazebo,furrer2016rotors}, AirSim \cite{shah2018airsim} or Flightmare
+\cite{song2020flightmare} are large systems that hide the flight physics behind plugins and
+middleware, and are typically paired with a complete production autopilot such as PX4
+\cite{meier2015px4}. They are excellent for testing autopilots; they are less suited to
+\emph{understanding} one, because the student never writes --- or even sees --- the equations.
+
+This project builds a simulator from first principles in which every physical effect and every
+line of the flight-control logic is explicit, documented and tested, and in which the user can
+fly the aircraft at every level of abstraction: directly at the motors, through a
+self-levelling controller, or by scripting autonomous missions.
+
+\section{Aim and objectives}
+
+The aim of the project is to build a physically faithful, visually interactive quadcopter
+simulator in which the aircraft is controlled, as on a real microcontroller, solely through its
+four brushless motors, and in which the effects of gravity, altitude and wind are modelled.
+
+The objectives were set at the start of the project (see the development plan,
+\cref{sec:method-stages}) and are listed below together with the chapter in which each is met.
+
+\begin{enumerate}[label=\textbf{O\arabic*}]
+  \item \textbf{Physics.} Model the quadcopter as a 6-DOF rigid body driven by four brushless
+        motors, subject to gravity, altitude-dependent air density, wind and drag
+        (\cref{ch:physics}).
+  \item \textbf{Embedded-style control.} Separate a flight-controller ``firmware'' that sees only
+        simulated sensor data and outputs four motor commands, as a real microcontroller would
+        (\cref{ch:architecture,ch:firmware}).
+  \item \textbf{Manual flight.} Let the user fly with the keyboard, either by setting individual
+        motor speeds or through a stabilising controller (\cref{sec:fw-manual}).
+  \item \textbf{Scripted manoeuvres.} Let the user pre-program missions, including aggressive
+        manoeuvres, and run them with or without graphics (\cref{sec:fw-missions}).
+  \item \textbf{Visualisation.} Show the aircraft, its environment and its internal state in 3D in
+        real time (\cref{ch:tooling}).
+  \item \textbf{Verification.} Demonstrate quantitatively that the physics and the controller
+        behave correctly (\cref{ch:results}).
+\end{enumerate}
+
+\section{Scope}
+
+The simulator targets a single, representative vehicle: a \(1\unit{kg}\) quadcopter on a
+\(450\unit{mm}\) X-frame with 9-inch propellers and a 4S lithium-polymer battery. All of its
+parameters live in one configuration file, so other airframes can be modelled by editing data
+rather than code. The project deliberately excludes photorealistic rendering, computational fluid
+dynamics, and hardware-in-the-loop operation; it includes everything needed for the flight
+dynamics, sensing and control problems to be realistic (\cref{sec:discussion-limitations} lists
+what is simplified).
+
+\section{Contributions}
+
+The main contributions of the project are:
+\begin{itemize}
+  \item A layered simulator architecture that \emph{structurally} prevents the flight-control code
+        from observing the true state, by placing sensor models on the physics side of a narrow
+        hardware-abstraction boundary (\cref{sec:arch-layers}).
+  \item An integrated set of physical models --- rigid body, motors, standard atmosphere, sheared
+        and turbulent wind, drag, ground effect, battery and ground contact --- each validated
+        against an analytical or tabulated reference (\cref{ch:physics,ch:results}).
+  \item A complete embedded-style flight stack: Mahony attitude filter with GPS-acceleration
+        compensation and gated bias learning, per-axis Kalman navigation filters, a quaternion
+        cascaded controller with feed-forward, a physically based mixer with saturation priorities,
+        flight-state logic, three manual flight modes and a mission engine (\cref{ch:firmware}).
+  \item A set of engineering findings, each discovered by a failing test and explained physically,
+        that are instructive in their own right (\cref{sec:discussion-findings}).
+  \item Tooling for learning and analysis: live tuning, fault injection, telemetry, plotting and
+        replay (\cref{ch:tooling}).
+\end{itemize}
+
+\section{Structure of the report}
+
+\Cref{ch:background} introduces the key concepts on which the work rests: how a multirotor flies,
+how attitude is represented, rigid-body dynamics, numerical integration, rotor aerodynamics, the
+atmosphere, stochastic wind models, inertial sensors, state estimation and feedback control.
+\Cref{ch:method} sets out the requirements and the staged, test-driven methodology.
+\Cref{ch:architecture} describes the software architecture and the reasoning behind it.
+\Cref{ch:physics} derives and explains every physical model, and \cref{ch:firmware} does the same
+for the flight-control firmware. \Cref{ch:tooling} covers visualisation and the analysis tools.
+\Cref{ch:results} presents the verification strategy and quantitative results.
+\Cref{ch:discussion} discusses the engineering decisions, the defects found and the limitations,
+and \cref{ch:conclusion} concludes and proposes further work. The appendices give the full
+parameter set, the mission file format and the command-line interface.

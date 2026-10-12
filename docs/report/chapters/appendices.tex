@@ -1,0 +1,128 @@
+\chapter{Default Parameters}\label{app:parameters}
+
+All parameters are read from \code{config/drone\_default.yaml}. \Cref{tab:params-physical,tab:params-firmware}
+list the defaults used throughout this report.
+
+\begin{table}[ht]
+\centering\small
+\caption{Physical parameters.}\label{tab:params-physical}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X r l@{}}
+\toprule
+\textbf{Group} & \textbf{Parameter} & \textbf{Value} & \textbf{Unit} \\ \midrule
+Frame & mass \(m\) & 1.0 & kg \\
+ & arm length \(\ell\) & 0.225 & m \\
+ & inertia \(I_{xx}, I_{yy}, I_{zz}\) & 0.0082, 0.0082, 0.0149 & kg\,m\(^2\) \\
+Motors & top speed \(\omega_{\max}\) & 1000 & rad/s \\
+ & time constant \(\tau_m\) & 0.03 & s \\
+ & thrust coefficient \(k_T\) & \(4.9\times10^{-6}\) & N\,s\(^2\) \\
+ & torque coefficient \(k_Q\) & \(7.8\times10^{-8}\) & N\,m\,s\(^2\) \\
+ & layout: M1--M4 at \(-45^\circ, 135^\circ, 45^\circ, -135^\circ\); spins CCW, CCW, CW, CW & \cref{fig:frame} & -- \\
+Aerodynamics & drag area \(C_dA\) & 0.05 & m\(^2\) \\
+ & rotational damping & 0.002 & N\,m\,s \\
+ & rotor radius, rotor height & 0.11, 0.035 & m \\
+ & ground-effect cap & 1.25 & -- \\
+Battery (optional) & cells, capacity & 4S, 2200 & mAh \\
+ & cell voltage full / empty & 4.2 / 3.3 & V \\
+ & internal resistance, efficiency & 0.025, 0.7 & \(\Omega\), -- \\
+Ground & friction \(\mu\), angular damping & 0.6, 20 & --, s\(^{-1}\) \\
+ & crash speed, crash tilt & 3.0, 60 & m/s, deg \\
+Environment & site altitude, temperature offset & 0, 0 & m, K \\
+ & steady wind, gust \(\sigma_g\) & 0, 0 & m/s \\
+ & gust vertical ratio, \(T_g\) & 0.3, 2.0 & --, s \\
+ & shear exponent, reference height & 0.14, 10 & --, m \\
+Sensors & gyro noise, gyro bias & 0.003, 0.01 & rad/s \\
+ & accelerometer noise, bias & 0.05, 0.05 & m/s\(^2\) \\
+ & barometer rate, noise & 50, 0.1 & Hz, m \\
+ & magnetometer rate, noise & 50, 0.02 & Hz, rad \\
+ & GPS rate, position noise, velocity noise & 10, 0.2, 0.05 & Hz, m, m/s \\
+Simulation & physics rate, control rate & 1000, 500 & Hz \\
+ & gravity & 9.81 & m/s\(^2\) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[ht]
+\centering\small
+\caption{Firmware parameters.}\label{tab:params-firmware}
+\begin{tabularx}{\linewidth}{@{}l X r@{}}
+\toprule
+\textbf{Group} & \textbf{Parameter} & \textbf{Value} \\ \midrule
+Limits & idle command & 5\,\% \\
+ & tilt; roll/pitch rate; yaw rate & \(30^\circ\); \(300^\circ\)/s; \(120^\circ\)/s \\
+ & horizontal speed; climb; descent; horizontal acceleration & 5; 3; 2\,m/s; 4\,m/s\(^2\) \\
+Rate PID (roll, pitch) & \(k_P, k_I, k_D\), integrator limit & 20, 10, 0.3, 40\,rad/s\(^2\) \\
+Rate PID (yaw) & \(k_P, k_I, k_D\), integrator limit & 8, 2, 0, 5\,rad/s\(^2\) \\
+Attitude P & roll, pitch, yaw & 6, 6, 3\,s\(^{-1}\) \\
+Velocity PID (xy) & \(k_P, k_I, k_D\), integrator limit & 2, 0.5, 0, 3\,m/s\(^2\) \\
+Velocity PID (z) & \(k_P, k_I, k_D\), integrator limit & 4, 2, 0, 5\,m/s\(^2\) \\
+Position P & horizontal, vertical & 1.0, 1.5\,s\(^{-1}\) \\
+PID & derivative filter cut-off & 40\,Hz \\
+Estimator & tilt gain \(k_P\), bias gain \(k_I\), heading gain \(k_H\) & 0.5, 0.1, 0.5 \\
+ & accelerometer gate & 1.5\,m/s\(^2\) \\
+ & Kalman: \(\sigma_a\), \(\sigma_b\) & 0.5, 0.01\,m/s\(^2\) \\
+ & Kalman: baro, GPS position, GPS velocity noise & 0.1\,m, 0.2\,m, 0.05\,m/s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{Mission File Format}\label{app:missions}
+
+A YAML mission is a list of steps, each either a bare name or a name with parameters, and an
+optional environment block. Coordinates are metres from home (x east, y north, z up); headings are
+degrees, 0 = east, 90 = north. The demonstration mission used in \cref{sec:res-missions}:
+
+\lstinputlisting[language=yaml,caption={\code{missions/demo.yaml}}]{../../missions/demo.yaml}
+
+A Python mission defines \code{mission(m)}, where \code{m} has one method per step type taking the same
+parameters; loops and computed coordinates are allowed:
+
+\lstinputlisting[language=Python,caption={\code{missions/square.py}}]{../../missions/square.py}
+
+\chapter{Command-Line Interface}\label{app:cli}
+
+\begin{table}[ht]
+\centering\small
+\caption{Command-line options of \code{main.py}.}\label{tab:cli}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Option} & \textbf{Effect} \\ \midrule
+\code{--mode demo|manual|mission|replay} & what to run (default: open-loop demonstration) \\
+\code{--flight-mode raw|angle|position} & starting mode for manual flight \\
+\code{--mission FILE} & mission file (\code{.yaml} or \code{.py}) \\
+\code{--headless} & run a mission without graphics, faster than real time \\
+\code{--telemetry FILE} & record a flight-data CSV \\
+\code{--replay FILE} & play back a telemetry CSV \\
+\code{--wind E,N,U}, \code{--gusts S}, \code{--altitude H} & environment overrides \\
+\code{--battery} & enable the battery model \\
+\code{--config FILE} & alternative parameter file \\
+\code{--auto-exit S}, \code{--screenshot FILE}, \code{--keys SCRIPT} & unattended runs for visual checks \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[ht]
+\centering\small
+\caption{Keyboard controls.}\label{tab:keys}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Keys} & \textbf{Action} \\ \midrule
+X, M & arm/disarm; cycle flight mode RAW \(\to\) ANGLE \(\to\) POSITION \\
+Q/A, W/S, E/D, R/F (RAW) & motor 1--4 up/down; Space/Shift all motors; H hover; Z zero; Ctrl fine \\
+W/S/A/D, Q/E, Space/Shift (stabilised) & move or tilt; turn; climb/descend \\
+C; P; +/\(-\); Backspace; Esc & camera; pause; time scale; reset; quit \\
+F1; Tab; [ ] or , . & tuning panel; select parameter; adjust \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{Reproducing This Report}\label{app:reproduce}
+
+Every figure and every measured number in this report is produced by one script, which runs the
+simulator with fixed random seeds:
+\begin{lstlisting}[language=bash]
+.venv/Scripts/python docs/report/figures/make_figures.py      # all figures + results.tex
+cd docs/report && latexmk -pdf main.tex                       # this document
+.venv/Scripts/python -m pytest                                # the 173 tests
+\end{lstlisting}
+The script writes each figure as a PDF and the numbers quoted in the text as LaTeX macros in
+\code{figures/results.tex}, so the prose cannot drift from the simulator's actual behaviour.

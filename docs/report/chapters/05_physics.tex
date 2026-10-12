@@ -1,0 +1,401 @@
+\chapter{Physical Modelling}\label{ch:physics}
+
+This chapter derives every physical model in the simulator, explains the modelling choices, and
+shows each model's behaviour against an independent reference. All numbers are the defaults of
+\cref{app:parameters}: a \(1\unit{kg}\) quadcopter with a \(0.225\unit{m}\) arm length and 9-inch
+propellers.
+
+% ==================================================================================================
+\section{One physics tick}\label{sec:physics-tick}
+
+Each \(1\unit{ms}\) tick of \code{PhysicsWorld.step} performs, in order:
+\begin{enumerate}
+  \item advance the gust process by \(\Delta t\) (\cref{sec:physics-wind});
+  \item evaluate the environment at the vehicle's current height: air density, gravity, wind
+        velocity and ground-effect factor;
+  \item compute aerodynamic drag from the current airspeed and the rotational damping torque;
+  \item advance the motors toward their commanded speeds; draw current from the battery and
+        update the available motor speed (\cref{sec:physics-battery});
+  \item compute rotor thrusts and torques and their resultant wrench on the airframe;
+  \item integrate the rigid body over \(\Delta t\) with RK4 and resolve ground contact.
+\end{enumerate}
+Environmental quantities and motor outputs are held constant across the RK4 sub-steps (a
+zero-order hold), matching the way a real controller's commands are held between updates.
+
+% ==================================================================================================
+\section{Rigid-body dynamics}\label{sec:physics-rigid}
+
+\subsection{Equations of motion}
+The state is \(\vect x = (\vect p, \vect v, \quat, \vect\omega) \in \R^{13}\). Translational motion
+follows Newton's second law in the world frame, with rotor thrust \(\vect F_B\) expressed in the
+body frame and rotated into the world frame, plus world-frame forces (drag) and gravity:
+\begin{align}
+  \dot{\vect p} &= \vect v, \label{eq:pdot}\\
+  m\,\dot{\vect v} &= \Rot(\quat)\,\vect F_B + \vect F_W + m\begin{pmatrix}0\\0\\-g\end{pmatrix}. \label{eq:vdot}
+\end{align}
+Attitude follows the quaternion kinematics \cref{eq:quat-kinematics}, and angular velocity follows
+Euler's equations \cref{eq:bg-euler} with the diagonal inertia tensor
+\(\Inertia = \mathrm{diag}(0.0082, 0.0082, 0.0149)\unit{kg\,m^2}\):
+\begin{equation}\label{eq:wdot}
+  \dot{\vect\omega} = \Inertia^{-1}\big(\vect\tau_B - \vect\omega\times(\Inertia\vect\omega)\big).
+\end{equation}
+The torque \(\vect\tau_B\) collects the rotor torques (\cref{sec:physics-wrench}) and aerodynamic
+rotational damping (\cref{sec:physics-drag}).
+
+\subsection{Integration}
+The 13-dimensional system is advanced with classical RK4 (\cref{sec:bg-integration}) and the
+quaternion is renormalised after each step. \Cref{fig:integrators} justifies the choice: on a
+torque-free tumble with \(\vect\omega_0 = (3, -2, 5)\unit{rad/s}\), whose rotational energy is
+exactly conserved, RK4 at \(1\unit{ms}\) keeps the relative energy error at
+\ResEnergyErrorRkFourTwoZeros{} after 20\,s, while explicit Euler at the same step has drifted by
+\ResEnergyErrorEulerTwoZeros{} --- an artificial gain of energy large enough to change the
+character of a manoeuvre. RK4 costs four evaluations of a 13-element derivative per step, which is
+negligible.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.62\linewidth]{integrators}
+\caption[Integrator energy conservation]{Relative error in rotational kinetic energy for a
+torque-free tumble, integrated with the simulator's rigid-body derivative at \(\Delta t =
+1\unit{ms}\). RK4 conserves energy to near machine precision; explicit Euler drifts steadily.}
+\label{fig:integrators}
+\end{figure}
+
+\subsection{Ground contact}\label{sec:physics-ground}
+The ground is the plane \(p_z = 0\), and the vehicle touches it at a single point, its centre of
+mass. This is sufficient for take-off, landing and crash detection; legs, bouncing and tipping on
+the ground are out of scope. After each integration step, if \(p_z \le 0\):
+\begin{itemize}
+  \item \textbf{Touchdown.} If the vehicle was airborne on the previous step, the impact speed
+        \(v_{\text{imp}} = \max(0, -v_z)\) is recorded.
+  \item \textbf{Crash detection.} The vehicle is \emph{crashed} if \(v_{\text{imp}} > 3\unit{m/s}\),
+        or if its tilt (the angle between body \(z\) and world up) exceeds \(60^\circ\) while in
+        contact. A crashed body is frozen until reset, and its rotors are forced to stop on the next
+        tick (``prop strike''), since propellers that hit the ground stop.
+  \item \textbf{Normal constraint.} \(p_z \leftarrow 0\) and \(v_z \leftarrow \max(0, v_z)\), so the
+        ground cannot pull but the vehicle can lift off.
+  \item \textbf{Coulomb friction.} The normal force is the weight minus any applied upward force,
+        \(N = \max\big(0,\ mg - (\Rot\vect F_B + \vect F_W)_z\big)\). Horizontal sliding speed is
+        reduced by at most \(\Delta v = \mu N \Delta t/m\) per step, with \(\mu = 0.6\).
+  \item \textbf{Static friction.} If \(\|\vect v_{xy}\| \le \Delta v\), friction can hold the vehicle
+        completely: the horizontal velocity is zeroed \emph{and} the horizontal position is restored
+        to its value before the step.
+  \item \textbf{Rotational damping.} Body rates decay as \(\vect\omega \leftarrow
+        \vect\omega\,e^{-20\,\Delta t}\), approximating landing gear that resists rolling.
+\end{itemize}
+
+The static-friction position restore deserves explanation. Without it, a landed vehicle in an
+\(8\unit{m/s}\) wind crept about \(2\unit{mm}\) every two seconds: during each step RK4 moved it
+slightly under the drag force, and friction, applied afterwards, removed the velocity but not the
+displacement already made. Since real static friction prevents motion altogether, the fix
+restores the position (\cref{sec:discussion-findings}).
+
+% ==================================================================================================
+\section{Brushless motors and propellers}\label{sec:physics-motors}
+
+\subsection{Motor dynamics}
+The firmware sends motor \(i\) a command \(u_i \in [0,1]\). The ESC and motor drive the rotor
+toward
+\begin{equation}\label{eq:omega-target}
+  \omega_{i,\text{target}} = u_i\;\omega_{\max}\;h_i\;s_V ,
+\end{equation}
+where \(\omega_{\max} = 1000\unit{rad/s}\) (about 9{,}550\,rpm), \(h_i \in [0,1]\) is the motor's
+health (\(h_i = 1\) when healthy; \cref{sec:physics-faults}) and \(s_V \in [0,1]\) is the
+supply-voltage factor from the battery (\(s_V = 1\) when the battery model is off). The rotor
+follows the first-order lag \cref{eq:bg-motor-lag} with \(\tau_m = 30\unit{ms}\). Rather than
+integrating it numerically, the simulator uses its exact solution over a step with a constant
+target, which is unconditionally stable:
+\begin{equation}\label{eq:motor-exact}
+  \omega_i(t+\Delta t) = \omega_i(t) + \big(\omega_{i,\text{target}} - \omega_i(t)\big)\big(1 - e^{-\Delta t/\tau_m}\big).
+\end{equation}
+\Cref{fig:motor} (left) compares the simulated rotor with the analytical response for a step to
+hover command followed by a step to full command; they coincide.
+
+\subsection{Thrust and reaction torque}
+Following \cref{eq:bg-thrust}, each rotor produces
+\begin{equation}\label{eq:thrust}
+  T_i = \kappa\,\frac{\rho}{\rho_0}\,k_T\,\omega_i^2, \qquad
+  Q_i = \frac{\rho}{\rho_0}\,k_Q\,\omega_i^2 ,
+\end{equation}
+with \(k_T = 4.9\times10^{-6}\unit{N\,s^2}\), \(k_Q = 7.8\times10^{-8}\unit{N\,m\,s^2}\),
+sea-level density \(\rho_0 = 1.225\unit{kg/m^3}\), and a ground-effect multiplier \(\kappa \ge 1\)
+(\cref{sec:physics-ground-effect}). The thrust coefficient was chosen to give the vehicle a
+thrust-to-weight ratio of two: four motors at full speed produce
+\(4k_T\omega_{\max}^2 = \ResMaxThrustTotal\unit{N}\) against a weight of \(9.81\unit{N}\).
+Consequently the hover command is
+\begin{equation}
+  u_{\text{hover}} = \frac{1}{\omega_{\max}}\sqrt{\frac{mg}{4k_T}} = \ResHoverCommand
+  \qquad(\approx \ResHoverRpm\unit{rpm}),
+\end{equation}
+as shown in \cref{fig:motor} (right). The mechanical shaft power drawn by the rotors, needed by
+the battery model, is \(P_{\text{mech}} = \sum_i Q_i\,\omega_i\).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{motor}
+\caption[Motor step response and static thrust curve]{Left: rotor speed for a command step to
+hover (\(t = 0\)) and to full (\(t = 125\unit{ms}\)); the simulation (solid) matches the
+analytical first-order response (dashed). Right: total static thrust against command; because
+\(T \propto u^2\), hover requires \(\ResHoverCommand\), not 0.5.}
+\label{fig:motor}
+\end{figure}
+
+\subsection{From rotor forces to the body wrench}\label{sec:physics-wrench}
+Motor \(i\) sits at \(\vect r_i = (x_i, y_i, 0)\) in the body frame, at angle \(\pm45^\circ\) or
+\(\pm135^\circ\) on an arm of length \(\ell = 0.225\unit{m}\), so \(|x_i| = |y_i| = \ell/\sqrt2 =
+\ResArmMoment\unit{m}\) (\cref{fig:frame}). Thrust acts along body \(+z\), so the torque of rotor
+\(i\) about the centre of mass is \(\vect r_i \times (0, 0, T_i) = (y_iT_i,\ -x_iT_i,\ 0)\). The
+reaction torque acts about body \(z\), opposite to the rotor's spin: a counter-clockwise rotor
+(\(s_i = +1\)) drags the frame clockwise. The resultant wrench on the airframe is therefore
+\begin{equation}\label{eq:wrench}
+  \vect F_B = \begin{pmatrix} 0\\0\\ \sum_i T_i\end{pmatrix}, \qquad
+  \vect\tau_B = \begin{pmatrix} \sum_i y_i T_i \\ -\sum_i x_i T_i \\ -\sum_i s_i Q_i \end{pmatrix},
+\end{equation}
+which can be written compactly as \((F_z, \tau_x, \tau_y, \tau_z)^\top = \mathbf B\,\vect T\) with the
+\emph{allocation matrix}
+\begin{equation}\label{eq:allocation}
+  \mathbf B = \begin{pmatrix}
+    1 & 1 & 1 & 1\\
+    y_1 & y_2 & y_3 & y_4\\
+    -x_1 & -x_2 & -x_3 & -x_4\\
+    -s_1 c & -s_2 c & -s_3 c & -s_4 c
+  \end{pmatrix}, \qquad c = \frac{k_Q}{k_T} = 0.0159\unit{m}.
+\end{equation}
+The ratio \(c\) is the \emph{yaw lever}: one newton of thrust buys \(0.159\unit{N\,m}\) of roll or
+pitch torque but only \(0.016\unit{N\,m}\) of yaw torque. Yaw authority is ten times weaker than
+roll and pitch authority, which is why the mixer sacrifices yaw first when the motors saturate
+(\cref{sec:fw-mixer}).
+
+\subsection{Why raw control is so hard}\label{sec:physics-raw}
+A linear analysis around hover quantifies the instability of \cref{sec:bg-multirotor}. Raising
+the commands of the two right-hand motors (front-right and rear-right) by \(\Delta u = 0.02\)
+changes each one's thrust by
+\begin{equation}
+  \Delta T = \frac{\partial T}{\partial u}\Delta u = 2k_T\omega_{\max}^2\,u_{\text{hover}}\,\Delta u
+  \approx 6.93 \times 0.02 = 0.139\unit{N}.
+\end{equation}
+Both motors are at \(y = -\ResArmMoment\unit{m}\), so the roll torque is
+\(\tau_x = 2 \times (-0.159) \times 0.139 = -0.044\unit{N\,m}\); their pitch torques cancel, and
+because one spins each way their reaction torques cancel too. The resulting angular acceleration is
+\(|\tau_x|/I_{xx} = 5.4\unit{rad/s^2}\). Allowing roughly \(30\unit{ms}\) for the motors to respond,
+the roll after half a second is about \(\tfrac12 \times 5.4 \times 0.47^2 \approx 0.6\unit{rad}
+\approx 34^\circ\). The simulation gives \ResRawTiltZeropFives\(^\circ\) (\cref{fig:raw}). After one
+second the vehicle has rolled \ResRawTiltOnes\(^\circ\) --- nearly upside down --- and the tilted thrust
+vector has thrown it sideways; shortly afterwards it is inverted and falling. A human pilot correcting each motor individually cannot keep up; the
+raw flight mode exists precisely to make this tangible.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{raw_instability}
+\caption[Open-loop instability]{Raw (open-loop) flight: starting from a perfect hover, the two
+right-hand motors receive 2\,\% more command. Left: tilt grows quadratically, as predicted by the
+linear analysis. Right: the tilted thrust vector drives the vehicle sideways.}
+\label{fig:raw}
+\end{figure}
+
+\subsection{Fault injection}\label{sec:physics-faults}
+The health factor \(h_i\) in \cref{eq:omega-target} caps the speed a motor can reach, modelling a
+damaged propeller, a failing ESC or a dead motor. It is changed live from the tuning panel and is
+deliberately preserved when the simulation is reset, so a failure scenario can be retried. The
+flight controller is not told: it must detect and compensate the fault through its feedback loops,
+as a real controller would (\cref{sec:res-faults}).
+
+% ==================================================================================================
+\section{The atmosphere}\label{sec:physics-atmosphere}
+
+Air density is computed from the International Standard Atmosphere (\cref{sec:bg-atmosphere}) at
+the vehicle's absolute altitude \(h = h_{\text{ground}} + p_z\), where \(h_{\text{ground}}\) is
+the configurable altitude of the take-off site. In the troposphere,
+\begin{equation}\label{eq:isa}
+  T(h) = T_0 - Lh + \Delta T, \qquad
+  p(h) = p_0\left(1 - \frac{Lh}{T_0}\right)^{g_0/(R_sL)}, \qquad
+  \rho(h) = \frac{p(h)}{R_s\,T(h)},
+\end{equation}
+with \(g_0/(R_sL) \approx 5.256\) and an optional temperature offset \(\Delta T\) for hot or cold
+days. Above the tropopause (\(h > 11\unit{km}\)) the temperature is constant at \(216.65\unit{K}\)
+and pressure decays exponentially,
+\(p = p_{11}\exp\!\big(-g_0(h - 11\,000)/(R_sT_{11})\big)\). The model reproduces the standard
+tables to within 0.2\,\% at 0, 2, 5, 11 and 15\,km (\cref{fig:atmosphere}, left).
+
+Since thrust is proportional to density (\cref{eq:thrust}), the hover command scales as
+\(\sqrt{\rho_0/\rho}\). At a \(2000\unit{m}\) site, \(\rho = \ResRhoTwoZeroZeroZero\unit{kg/m^3}\)
+(\(\rho/\rho_0 = \ResRhoRatioTwoZeroZeroZero\)), so the same command gives 18\,\% less thrust and the
+vehicle needs \ResHoverTwoZeroZeroZeroRatio{} times the sea-level hover command (\cref{fig:atmosphere},
+right). The flight controller is never told the site altitude: its vertical-velocity integrator
+discovers the extra throttle needed, exactly as on a real aircraft.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{atmosphere}
+\caption[International Standard Atmosphere]{Left: ISA density profile computed by the simulator
+against the standard table values (geopotential altitude). Right: hover command against site
+altitude, rising as \(\sqrt{\rho_0/\rho}\).}
+\label{fig:atmosphere}
+\end{figure}
+
+\paragraph{Gravity.} Gravity is \(9.81\unit{m/s^2}\) by default. An option scales it with
+altitude by the inverse-square law, \(g(h) = g_0\,\big(R_\oplus/(R_\oplus + h)\big)^2\). The effect is
+0.3\,\% at \(10\unit{km}\), so it is off by default and included only for completeness.
+
+% ==================================================================================================
+\section{Wind}\label{sec:physics-wind}
+
+The wind velocity at the vehicle is the sum of a sheared steady component and a turbulent gust:
+\begin{equation}
+  \vect w(h) = \vect w_{\text{ref}}\left(\frac{\max(h, 0.5\unit{m})}{h_{\text{ref}}}\right)^{\alpha} + \vect g(t),
+\end{equation}
+where \(\vect w_{\text{ref}}\) is the steady wind at the reference height \(h_{\text{ref}} =
+10\unit{m}\), \(\alpha = 0.14\) is the open-terrain power-law exponent \cite{peterson1978power},
+and the height is clamped near the ground so the wind never vanishes entirely. Each component of
+the gust vector \(\vect g\) is an independent Ornstein--Uhlenbeck process
+(\cref{sec:bg-wind}), advanced every physics tick with the exact update \cref{eq:bg-ou-exact}. The
+horizontal components have standard deviation \(\sigma_g\) (the user's ``gust intensity'') and the
+vertical component \(0.3\,\sigma_g\); the correlation time is \(T_g = 2\unit{s}\).
+
+\Cref{fig:gusts} shows a sample with \(\sigma_g = 2\unit{m/s}\). Over 600\,s the measured standard
+deviations are \ResGustStdEast\unit{m/s} horizontally and \ResGustStdUp\unit{m/s} vertically (target
+2.0 and 0.6), and the measured autocorrelation follows the theoretical \(e^{-\tau/T_g}\).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{gusts}
+\caption[Turbulent gusts]{Left: 60\,s of gusts with \(\sigma_g = 2\unit{m/s}\): smooth, building and
+fading over seconds. Right: measured autocorrelation of the east component against the
+Ornstein--Uhlenbeck theory \(e^{-\tau/T_g}\).}
+\label{fig:gusts}
+\end{figure}
+
+\begin{decision}{Ornstein--Uhlenbeck rather than Dryden turbulence}
+The Dryden model \cite{milf8785c} is the aerospace standard for gust spectra, but its shaping
+filters depend on airspeed and on length scales tuned for full-size aircraft. For a small,
+slow multirotor the two properties that matter are realistic \emph{magnitude} and realistic
+\emph{smoothness} --- gusts that build and fade over seconds rather than white noise. The OU process
+provides both with two intuitive parameters, can be sampled exactly at any step size
+\cite{gillespie1996exact}, and is straightforward to verify statistically.
+\end{decision}
+
+All gusts are drawn from a seeded random generator, so a gusty flight is exactly repeatable ---
+essential for tests and for comparing controller tunings under identical conditions.
+
+% ==================================================================================================
+\section{Aerodynamic drag}\label{sec:physics-drag}
+
+The airframe is treated as a bluff body with an isotropic drag area \(C_dA = 0.05\unit{m^2}\).
+Drag depends on airspeed, not ground speed:
+\begin{equation}\label{eq:drag}
+  \vect F_W = -\tfrac12\,\rho\,C_dA\,\|\vect v - \vect w\|\,(\vect v - \vect w),
+\end{equation}
+applied at the centre of mass, so it pushes the vehicle but never rotates it. A small aerodynamic
+damping torque, \(\vect\tau_{\text{damp}} = -0.002\,(\rho/\rho_0)\,\vect\omega\unit{N\,m}\),
+represents air resistance to spinning.
+
+\paragraph{Terminal velocity.} With the motors off, a falling vehicle accelerates until drag
+balances weight. Setting \(m g = \tfrac12\rho C_dA v_t^2\) gives
+\begin{equation}
+  v_t = \sqrt{\frac{2mg}{\rho\,C_dA}},
+\end{equation}
+and solving \(m\dot v = mg - \tfrac12\rho C_dA v^2\) from rest gives \(v(t) = v_t\tanh(gt/v_t)\).
+\Cref{fig:free-fall} compares the simulation with this solution for a fall from \(1500\unit{m}\).
+The analytical curve uses the density at the starting altitude (\(v_t =
+\ResTerminalVelocityTheoryStartDensity\unit{m/s}\)); the simulated vehicle reaches the same curve,
+then slows slightly to \ResTerminalVelocitySim\unit{m/s} as it falls into denser air ---
+itself a check that density is evaluated at the vehicle's current height.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.62\linewidth]{free_fall}
+\caption[Unpowered fall with drag]{Fall speed of an unpowered vehicle dropped from 1500\,m:
+simulation, the analytical quadratic-drag solution, and the drag-free \(gt\).}
+\label{fig:free-fall}
+\end{figure}
+
+\paragraph{Wind and attitude.} Because drag acts on airspeed, a vehicle holding position in wind
+experiences a constant drag force and must tilt so that the horizontal component of its thrust
+cancels it: \(\tan\theta = F_{\text{drag}}/(mg)\). This simple balance is used in
+\cref{sec:res-wind} as an independent check of the closed-loop simulation.
+
+% ==================================================================================================
+\section{Ground effect}\label{sec:physics-ground-effect}
+
+A rotor operating close to the ground produces more thrust for the same speed, because the ground
+obstructs the downwash and reduces the induced velocity. The classical model of Cheeseman and
+Bennett \cite{cheeseman1955ground,leishman2006principles} gives the thrust ratio in and out of
+ground effect at equal power as
+\begin{equation}\label{eq:ground-effect}
+  \kappa = \frac{T_{\text{IGE}}}{T_{\text{OGE}}} = \frac{1}{1 - \left(\dfrac{R}{4z_r}\right)^2},
+\end{equation}
+where \(R = 0.11\unit{m}\) is the rotor radius and \(z_r\) the height of the rotor plane above the
+ground (the centre-of-mass height plus \(3.5\unit{cm}\)). The expression diverges as
+\(z_r \to R/4\), outside its range of validity, so the simulator caps \(\kappa\) at 1.25. At a
+centre-of-mass height of \(10\unit{cm}\), \(\kappa = \ResGroundEffectOneZerocm\); above about one
+metre the effect is negligible (\cref{fig:ground-effect}). The practical consequence is a cushion
+of air during take-off and landing: a vehicle at free-air hover command \(10\unit{cm}\) above the
+ground floats upward. The flight controller absorbs this through its integrators, without a model
+of the effect.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.62\linewidth]{ground_effect}
+\caption[Ground effect]{Thrust multiplier against height: the Cheeseman--Bennett expression and
+the capped model used in the simulator.}
+\label{fig:ground-effect}
+\end{figure}
+
+% ==================================================================================================
+\section{Battery}\label{sec:physics-battery}
+
+The optional battery model represents a four-cell lithium-polymer pack (4S, \(2200\unit{mAh}\))
+as an open-circuit voltage source in series with an internal resistance, a common first-order
+equivalent circuit \cite{tremblay2009experimental}. The open-circuit voltage falls linearly with
+state of charge \(\chi \in [0,1]\):
+\begin{equation}
+  V_{\text{oc}}(\chi) = N_{\text{cells}}\big(V_{\text{empty}} + (V_{\text{full}} - V_{\text{empty}})\chi\big),
+\end{equation}
+from \(16.8\unit{V}\) full to \(13.2\unit{V}\) empty. The pack must supply the rotors' shaft power
+divided by a propulsion efficiency \(\eta = 0.7\): \(P = P_{\text{mech}}/\eta\). With terminal
+voltage \(V = V_{\text{oc}} - IR\), the power balance \(P = VI\) becomes a quadratic in the current,
+\begin{equation}
+  R\,I^2 - V_{\text{oc}}\,I + P = 0 \quad\Rightarrow\quad
+  I = \frac{V_{\text{oc}} - \sqrt{V_{\text{oc}}^2 - 4RP}}{2R},
+\end{equation}
+of which the smaller root is the physical operating point. Charge is tracked by coulomb counting,
+\(\dot\chi = -I/C\), and the terminal voltage limits the motors' top speed through
+\(s_V = V/V_{\text{full}}\) in \cref{eq:omega-target}. In hover the model draws
+\ResBatteryHoverCurrent\unit{A}, giving the \(2200\unit{mAh}\) pack an endurance of roughly
+13 minutes, typical for this class of vehicle. \Cref{fig:battery} (in \cref{sec:res-battery})
+shows the closed-loop consequence: as the voltage sags, the controller must raise the throttle.
+
+% ==================================================================================================
+\section{Sensors}\label{sec:physics-sensors}
+
+The sensor models convert the true state into the readings that real hardware would deliver.
+Each has its own sample rate; slower sensors are simply absent from the readings between samples.
+\Cref{tab:sensors} summarises the error models.
+
+\begin{table}[ht]
+\centering\small
+\caption{Sensor models (all noise is zero-mean Gaussian; biases are drawn once at power-up).}
+\label{tab:sensors}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Sensor} & \textbf{Rate} & \textbf{Model} \\ \midrule
+Gyroscope & 500\,Hz & \(\vect\omega_m = \vect\omega + \vect b_g + \vect n_g\);\quad \(\sigma_{b_g} = 0.01\unit{rad/s}\),\ \(\sigma_{n_g} = 0.003\unit{rad/s}\) \\
+Accelerometer & 500\,Hz & \(\vect f_m = \Rot^\top(\bar{\vect a} - \vect g) + \vect b_a + \vect n_a\);\quad \(\sigma_{b_a} = \sigma_{n_a} = 0.05\unit{m/s^2}\) \\
+Barometer & 50\,Hz & \(h_m = h_{\text{ground}} + p_z + n_h\);\quad \(\sigma = 0.1\unit{m}\) \\
+Magnetometer & 50\,Hz & \(\psi_m = \psi + n_\psi\);\quad \(\sigma = 0.02\unit{rad}\) \\
+GPS & 10\,Hz & \(\vect p_m = \vect p + \vect n_p\),\ \(\vect v_m = \vect v + \vect n_v\);\quad \(\sigma_p = 0.2\unit{m}\),\ \(\sigma_v = 0.05\unit{m/s}\) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The accelerometer model implements the specific-force concept of \cref{sec:bg-sensors}. The world
+acceleration \(\bar{\vect a}\) is the \emph{average} over the sample interval, obtained by
+differencing the true velocity since the previous sample. This mimics the anti-aliasing filters
+inside real inertial sensors and has the useful property that ground impacts appear as genuine
+spikes in the readings. The magnetometer is modelled as delivering tilt-compensated heading
+directly, a simplification of a three-axis magnetometer plus tilt compensation. The GPS reports
+position in a local ENU frame relative to a fixed datum, standing in for conversion from latitude
+and longitude.
+
+Sensor noise and biases come from their own seeded generator, independent of the wind generator,
+so the same flight can be repeated with different sensor realisations or different gusts.

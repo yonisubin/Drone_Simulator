@@ -1,0 +1,107 @@
+\chapter{Requirements and Methodology}\label{ch:method}
+
+\section{Requirements}\label{sec:method-requirements}
+
+The project brief asked for a drone simulation with visuals, controlled through its brushless
+motors as a microcontroller would control it, taking gravity, altitude and wind into account, and
+flyable either from pre-programmed manoeuvres or by manually setting motor speeds from the
+keyboard. \Cref{tab:requirements} refines this brief into testable requirements.
+
+\begin{table}[ht]
+\centering\small
+\caption{Requirements derived from the project brief.}\label{tab:requirements}
+\begin{tabularx}{\linewidth}{@{}l X l@{}}
+\toprule
+\textbf{ID} & \textbf{Requirement} & \textbf{Verified by} \\ \midrule
+\multicolumn{3}{@{}l}{\emph{Functional}} \\
+F1 & The vehicle is actuated only by four motor commands in \([0,1]\); no other code may move it. & architecture, tests \\
+F2 & Gravity, altitude-dependent air density and wind (steady and gusting) affect the flight. & \cref{sec:res-physics} \\
+F3 & The user can set each motor's speed from the keyboard (``raw'' control). & \cref{sec:res-raw} \\
+F4 & The user can fly through a stabilising controller and switch modes in flight. & \cref{sec:res-manual} \\
+F5 & Manoeuvres can be scripted and run with or without graphics. & \cref{sec:res-missions} \\
+F6 & A 3D view shows the vehicle, its environment and its internal state in real time. & \cref{sec:res-visual} \\
+\multicolumn{3}{@{}l}{\emph{Non-functional}} \\
+N1 & The flight controller uses only simulated sensor outputs, never the true state. & architecture \\
+N2 & Results are reproducible: identical inputs produce identical flights. & seeded RNGs, tests \\
+N3 & The simulation runs at least in real time on a laptop. & \cref{sec:res-performance} \\
+N4 & Every physical constant and gain is configurable without code changes. & configuration \\
+N5 & Each model is verified against an independent reference. & \cref{ch:results} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Staged development}\label{sec:method-stages}
+
+The system was built in nine stages, each producing a working, tested increment and each committed
+to version control before the next began (\cref{tab:stages}). The ordering follows the physical
+dependency chain: a controller cannot be tested before the plant it controls exists, and the plant
+cannot be trusted before its parts are verified. Visualisation was introduced early (stage 4) so
+that every later stage could also be checked by eye.
+
+\begin{table}[ht]
+\centering\small
+\caption{Development stages and their verified outcomes.}\label{tab:stages}
+\begin{tabularx}{\linewidth}{@{}c l X@{}}
+\toprule
+\textbf{Stage} & \textbf{Deliverable} & \textbf{Done when} \\ \midrule
+0 & Project skeleton & configuration loader, command-line entry point, test harness \\
+1 & Rigid-body physics & free fall matches \(\tfrac12gt^2\); torque-free tumble conserves energy and momentum \\
+2 & Motors and propellers & spin-up matches first-order lag; hover command balances weight; torque signs correct \\
+3 & Environment & ISA densities match tables; hover throttle rises with altitude; wind drifts an unpowered drone \\
+4 & 3D visualisation & demo flight renders correctly; coordinate conversion verified \\
+5 & Raw keyboard control & lift-off possible; mismatched motors visibly tip the vehicle \\
+6 & Sensors, estimator, flight controller & hover within \(\pm0.1\unit{m}\); attitude step settles; position held in \(5\unit{m/s}\) wind \\
+7 & Scripted missions & every example mission completes headless and lands near home \\
+8 & Telemetry, tuning, polish & plots, replay, live tuning, fault injection, ground effect, battery \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Test-driven verification}\label{sec:method-tests}
+
+Every model and controller was accompanied, at the time it was written, by automated tests
+that check a \emph{physically meaningful outcome} against an independent reference --- an
+analytical solution, a conservation law, a published table or a design requirement --- rather than
+the implementation's internal details. Examples include ``free fall matches \(\tfrac12gt^2\)'',
+``a hovering drone in a \(5\unit{m/s}\) wind leans into the wind'' and ``a mission's flip rotates the
+vehicle by one full turn''. Tests of this kind survive refactoring, and when they fail they point
+at a physical misunderstanding rather than a typo.
+
+The approach paid off repeatedly. Six of the most instructive design decisions in this report
+(\cref{sec:discussion-findings}) were not anticipated: each was forced by a test that failed for a
+physical reason that then had to be understood and fixed properly.
+
+Tests that fly the full closed loop for many simulated seconds are slower than unit tests and are
+marked as ``flight'' tests, so that a fast subset (about one minute) can run during development
+and the complete suite (about four and a half minutes, 173 tests) before each commit.
+
+\section{Visual verification}\label{sec:method-visual}
+
+Unit tests cannot check that a rendered scene looks right. The viewer therefore accepts scripted
+key presses with timestamps and can save a screenshot and exit after a given time. This allowed
+visual checks --- that the front of the 3D model points forward, that propellers are coloured by
+spin direction, that the wind arrow points downwind, that a flip renders mid-rotation --- to be
+performed and repeated without a human at the keyboard.
+
+\section{Tools and environment}\label{sec:method-tools}
+
+The simulator is written in Python 3, using NumPy \cite{harris2020numpy} for vector mathematics,
+PyYAML for configuration and mission files, Ursina \cite{ursina} on the Panda3D engine
+\cite{panda3d} for 3D graphics and input, Matplotlib \cite{hunter2007matplotlib} for plots, and
+pytest for testing. Python was chosen for readability and iteration speed, at the cost of raw
+performance; \cref{sec:res-performance} shows that the cost is affordable at the chosen rates.
+
+\begin{decision}{Python rather than C++}
+A compiled language would run the physics far faster and would be closer to real firmware, but
+the purpose of this project is to make the physics and control understandable and easy to modify.
+Vectorised NumPy keeps the cost of one physics step to about \(0.2\unit{ms}\), so the full stack
+runs comfortably in real time. The firmware layer was nevertheless written in a restricted style
+--- no rendering, no wall-clock time, plain arithmetic on small arrays --- so that it could be
+ported to C for a real microcontroller.
+\end{decision}
+
+All randomness (gusts, sensor noise and sensor biases) is drawn from seeded generators configured
+in the parameter file, so that every flight, test and figure in this report is exactly
+reproducible. The figures in \cref{ch:physics,ch:firmware,ch:results} are produced by a script
+that runs the simulator and also writes the numbers quoted in the text, so prose and plots always
+come from the same runs.

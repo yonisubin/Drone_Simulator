@@ -1,0 +1,246 @@
+\chapter{System Architecture}\label{ch:architecture}
+
+This chapter describes how the software is organised and, above all, why. The physics and
+control content of each part is the subject of \cref{ch:physics,ch:firmware}.
+
+% ==================================================================================================
+\section{Layers and the hardware boundary}\label{sec:arch-layers}
+
+The code is divided into layers that mirror the structure of a real aircraft
+(\cref{fig:architecture}):
+
+\begin{description}[leftmargin=0pt]
+  \item[Physics] (\code{physics/}) --- the real world: the airframe as a rigid body, the motors and
+        propellers, the battery, the atmosphere and wind, the ground, and the sensor hardware. It is
+        the only place in the program where the \emph{true} state of the vehicle exists.
+  \item[Firmware] (\code{firmware/}) --- the code that would run on the flight-controller
+        microcontroller: state estimator, PID controllers, mixer and flight-mode logic.
+  \item[Control inputs] (\code{control/}) --- whatever is ``flying'' the aircraft: the keyboard
+        pilot, the mission runner, the live-tuning panel. They talk to the firmware through
+        setpoints, or (in raw mode) directly to the motors.
+  \item[Viewer] (\code{viz/}) --- the 3D window and on-screen display. It reads state for display
+        and never influences the simulation.
+\end{description}
+
+The physics and firmware layers meet at a single, deliberately narrow interface defined in
+\code{hal.py} (hardware abstraction layer). Into the firmware flows a \code{SensorReadings} record
+--- gyroscope, accelerometer and, when a fresh sample is available, barometer, magnetometer and GPS
+values. Out of the firmware flow four numbers in \([0,1]\), one command per motor. Nothing else
+crosses the boundary.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[>={Stealth[length=2.4mm]},
+  box/.style={draw,rounded corners=2pt,fill=white,align=center,font=\small,minimum height=10mm,text width=26mm},
+  layer/.style={draw=#1!60,fill=#1!6,rounded corners=4pt,inner sep=5pt},
+  lab/.style={font=\scriptsize,align=center,inner sep=1.5pt}]
+  % Explicit grid: columns = inputs | firmware | physics | viewer; rows top/middle/bottom.
+  \node[box,text width=24mm] (pilot) at (0,1.8) {Pilot / mission\\{\scriptsize keyboard, missions}};
+  \node[box] (mix)   at (4.3,3.6) {Mixer};
+  \node[box] (fc)    at (4.3,1.8) {Flight controller\\{\scriptsize cascaded control}};
+  \node[box] (est)   at (4.3,0)   {Estimator\\{\scriptsize Mahony + Kalman}};
+  \node[box] (mot)   at (9.3,3.6) {Motors + battery};
+  \node[box] (rb)    at (9.3,1.8) {Rigid body\\{\scriptsize ground, gravity, air, wind, drag}};
+  \node[box] (sen)   at (9.3,0)   {Sensor models};
+  \node[box,text width=12mm] (viz) at (12.65,1.8) {Viewer\\{\scriptsize 3D, HUD}};
+  \begin{scope}[on background layer]
+    \node[layer=aqu,fit=(pilot),label={[font=\small\bfseries]below:Inputs}] {};
+    \node[layer=org,fit=(mix)(fc)(est),label={[font=\small\bfseries]below:Firmware}] {};
+    \node[layer=blk,fit=(mot)(rb)(sen),label={[font=\small\bfseries,align=center]below:Physics\\[-2pt](true state)}] {};
+  \end{scope}
+  \draw[->,thick] (mix) -- node[lab,above] {4 commands\\\(u_i\in[0,1]\)} (mot);
+  \draw[->,thick] (mot) -- (rb);
+  \draw[->,thick] (rb) -- (sen);
+  \draw[->,thick] (sen) -- node[lab,above] {sensor\\readings} (est);
+  \draw[->,thick] (est) -- (fc);
+  \draw[->,thick] (fc) -- (mix);
+  \draw[->,thick] (pilot) -- node[lab,above] {setpoints} (fc);
+  \draw[->,dashed,thick,org] (pilot.north) -- (0,4.9) -- node[lab,above] {raw commands (RAW mode, \code{motors} mission step) bypass the firmware} (9.3,4.9) -- (mot.north);
+  \draw[->,densely dotted,thick,black!50] (rb) -- node[lab,above] {read} (viz);
+\end{tikzpicture}
+\caption[Architecture of the simulator]{Architecture. Solid arrows form the closed loop of a real
+aircraft: motors move the body, sensors observe it, the estimator interprets the readings and the
+controller chooses the next motor commands. The dashed raw path bypasses the firmware entirely.
+Only the physics layer holds the true state.}
+\label{fig:architecture}
+\end{figure}
+
+\begin{decision}{Sensor models belong to the physics layer}
+The original plan placed the sensor models with the firmware. They were moved to the physics side
+because a sensor model \emph{needs the truth}: a gyroscope model takes the true angular rate and
+adds bias and noise. Had that code lived in the firmware package, the firmware package would hold
+the true state, and the rule ``the firmware never sees the truth'' would depend on programmer
+discipline. With the models on the physics side, the rule is enforced by structure: the firmware
+package does not import any physics module at all.
+\end{decision}
+
+Import rules follow from the layering and are respected throughout: physics never imports
+firmware or viewer code; firmware never imports physics; the control inputs never import the
+graphics library, so they can be unit-tested without a window.
+
+\begin{decision}{What the firmware believes versus what is true}
+The firmware is given its own description of the airframe --- mass, inertia, motor positions,
+maximum motor thrust, torque-to-thrust ratio --- derived from the configuration file in the way a
+real flight controller is configured from manufacturers' data sheets (\code{firmware/params.py}).
+It never reads these values from the live physics objects. The controller's \emph{beliefs} and the
+physical \emph{truth} are therefore separate and can be made to disagree, which is exactly what
+the fault-injection feature does when it weakens a motor without telling the controller
+(\cref{sec:physics-faults}).
+\end{decision}
+
+% ==================================================================================================
+\section{The simulation loop and its two clocks}\label{sec:arch-loop}
+
+The class \code{Simulation} owns time. It runs two fixed-rate loops nested inside each other, as
+on real hardware (\cref{fig:timing}):
+
+\begin{lstlisting}[language=Python]
+def step(self):                                    # one physics tick, dt = 1 ms
+    if self.steps % firmware_divider == 0:         # every 2nd tick -> 500 Hz
+        readings = self.sensors.sample(self.world) # IMU every tick; baro/mag 50 Hz; GPS 10 Hz
+        command = self.source.tick(t, control_dt, readings)
+        self.motor_command = clip(command, 0, 1)   # held until the next control tick
+    self.world.step(self.motor_command)            # gusts, air, drag, motors, rigid body
+    self.steps += 1
+\end{lstlisting}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1.0cm,y=0.75cm,font=\scriptsize]
+  \foreach \row/\name in {0/{Physics 1\,kHz}, 1/{Control 500\,Hz}, 2/{Baro, mag 50\,Hz}, 3/{GPS 10\,Hz}} {
+    \node[anchor=east] at (-0.2,-\row) {\name};
+    \draw[black!25] (0,-\row) -- (11,-\row);
+  }
+  \foreach \i in {0,...,22} \fill[blk] (\i*0.5,0) circle (1.5pt);
+  \foreach \i in {0,...,11} \fill[org] (\i,-1) circle (2pt);
+  \fill[aqu] (0,-2) circle (2.5pt); \fill[aqu] (10,-2) circle (2.5pt);
+  \fill[ylw] (0,-3) circle (3pt);
+  \draw[|-|,black!60] (0,0.5) -- node[above] {1 ms} (0.5,0.5);
+  \draw[|-|,black!60] (0,-0.5) -- node[above] {2 ms} (1,-0.5);
+  \draw[|-|,black!60] (0,-2.5) -- node[below] {20 ms} (10,-2.5);
+  \node[anchor=west,black!60] at (10.3,-3) {(next: 100 ms)};
+  \draw[->,black!50] (11.2,0) -- ++(0.4,0) node[right] {\(t\)};
+\end{tikzpicture}
+\caption[Timing of physics, control and sensors]{Timing. Physics integrates every millisecond;
+the firmware runs every second physics tick with fresh IMU data; slower sensors deliver new
+samples at their own rates and are absent from the readings in between, just as on real hardware.
+The axis shows the first 11\,ms.}
+\label{fig:timing}
+\end{figure}
+
+\paragraph{Why \(1\unit{kHz}\) physics?} The fastest dynamics in the model are the motor lag
+(\(\tau_m = 30\unit{ms}\)) and the closed attitude-rate loop (crossover near \(18\unit{rad/s}\),
+\cref{sec:fw-bandwidth}). A \(1\unit{ms}\) step resolves both with a large margin, and with the RK4
+integrator the energy error of a torque-free tumble is of the order of \(10^{-13}\) over
+\(20\unit{s}\) (\cref{fig:integrators}).
+
+\paragraph{Why \(500\unit{Hz}\) control?} Hobby and research flight controllers run their inner
+loops between \(0.5\) and \(8\unit{kHz}\). \(500\unit{Hz}\) is realistic and keeps the cost of the
+Python firmware affordable.
+
+\paragraph{Why a fixed step?} Real-time viewing must not change the result. Once per rendered
+frame the viewer calls the simulation's \code{advance} method with the frame's duration; an accumulator converts wall-clock time,
+multiplied by a user-adjustable time scale, into a whole number of \(1\unit{ms}\) ticks
+\cite{fiedler2004timestep}. Pause, slow motion and fast-forward are therefore just different
+amounts of time fed to the accumulator, and a headless run executes exactly the same sequence of
+ticks as fast as the processor allows. Frames longer than \(100\unit{ms}\) are capped, so a slow
+computer makes the simulation slower than real time rather than trapping it in an ever-growing
+backlog of work (the ``spiral of death'').
+
+% ==================================================================================================
+\section{One interface for everything that flies}\label{sec:arch-sources}
+
+Anything that can fly the vehicle implements the same two-method protocol:
+
+\begin{lstlisting}[language=Python]
+class CommandSource(Protocol):
+    def tick(self, t: float, dt: float, sensors: SensorReadings) -> np.ndarray: ...  # 4 commands
+    def reset(self) -> None: ...
+\end{lstlisting}
+
+\begin{table}[ht]
+\centering\small
+\caption{Command sources implemented in the simulator.}\label{tab:sources}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Source} & \textbf{Behaviour} \\ \midrule
+\code{TimedCommandSequence} & open-loop timeline of motor commands (used for the free-fall demonstration) \\
+\code{RawKeyboardControl} & keys adjust individual motor commands; no feedback at all \\
+\code{FlightController} & the firmware itself; flies whatever \code{Setpoint} it is given \\
+\code{ManualPilot} & keyboard pilot that switches between raw, self-levelling and position-hold modes \\
+\code{MissionRunner} & steps through a scripted mission, steering the firmware or the motors \\
+\code{ReplaySimulation} & overrides the physics step to play back a recorded flight \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Because they share an interface, the viewer, the headless runner, the telemetry recorder and the
+tests never need to know \emph{who} is flying. A second small interface, \code{PilotUI}, supplies
+what the viewer needs from a pilot: a mode name, help text, extra display lines and key handling.
+
+\begin{decision}{Poll held keys instead of tracking key events}
+The keyboard pilots receive the set of currently held keys every frame rather than reacting to
+press and release events. The graphics library renames key events when modifier keys are held
+(``shift-q'' instead of ``q''), which caused keys to remain logically ``held'' after release.
+Polling the held-key state is immune to this, and integrating the resulting adjustments in
+\emph{simulated} time means that pause and slow motion also slow down the pilot's inputs.
+\end{decision}
+
+% ==================================================================================================
+\section{Configuration}\label{sec:arch-config}
+
+Every tunable number --- mass, inertia, motor constants, aerodynamic coefficients, environment,
+sensor noise, controller gains and loop rates --- is stored in a single YAML file and loaded into
+\emph{frozen} (immutable) data classes. A generic loader rejects missing or unknown keys, so a
+typing mistake in the file produces an error instead of silently falling back to a default.
+Environment settings are layered: configuration file, then the mission file's own environment
+block, then command-line options. \Cref{app:parameters} lists the complete default parameter set.
+
+% ==================================================================================================
+\section{Conventions}\label{sec:arch-conventions}
+
+Frame errors are the most common source of bugs in flight software, so all conventions are fixed
+in one shared module (\code{math3d.py}) and covered by tests: world ENU, body FLU, quaternion
+\((w,x,y,z)\) rotating body to world, ZYX Euler angles for display only, SI units everywhere.
+Motor numbering and spin directions are defined once, in the configuration (\cref{fig:frame}),
+and the physics, the mixer and the display labels are all derived from it, so they cannot
+disagree.
+
+\begin{decision}{Quaternions for everything except display}
+Euler angles fail at \(\pm90^\circ\) pitch and wrap at \(\pm180^\circ\) --- both of which occur
+in every flip. The simulator therefore uses quaternions for integration, estimation, attitude
+error and replay interpolation, and converts to Euler angles only to show numbers to people and
+to read stick commands.
+\end{decision}
+
+% ==================================================================================================
+\section{Module overview}\label{sec:arch-modules}
+
+\begin{table}[ht]
+\centering\small
+\caption{Main modules and their responsibilities.}\label{tab:modules}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Module} & \textbf{Responsibility} \\ \midrule
+\code{config.py} & YAML \(\to\) frozen data classes; environment overrides \\
+\code{hal.py} & \code{SensorReadings}: the physics--firmware boundary \\
+\code{math3d.py} & quaternions, rotation matrices, Euler conversions \\
+\code{sim.py} & fixed-step loop; \code{CommandSource} protocol \\
+\code{physics/rigid\_body.py} & 6-DOF dynamics, RK4 integration, ground contact, crashes \\
+\code{physics/motor.py}, \code{battery.py} & motors and propellers, fault injection; LiPo battery \\
+\code{physics/environment.py} & ISA atmosphere, gravity, wind and gusts, drag \\
+\code{physics/world.py}, \code{drone.py} & environment + vehicle per tick; ground effect \\
+\code{physics/sensors.py} & gyroscope, accelerometer, barometer, magnetometer, GPS models \\
+\code{firmware/estimator.py} & Mahony attitude filter; per-axis Kalman filters \\
+\code{firmware/pid.py}, \code{mixer.py} & PID controller; control allocation \\
+\code{firmware/flight\_controller.py} & cascaded control, flight states, \code{Setpoint} \\
+\code{control/manual.py}, \code{keyboard.py} & keyboard pilots and flight modes \\
+\code{control/mission.py} & missions, steps, runner, YAML/Python loaders \\
+\code{control/tuning.py} & live-tunable parameter definitions \\
+\code{viz/} & 3D model, coordinate conversion, HUD, viewer \\
+\code{telemetry.py}, \code{plotting.py}, \code{replay.py} & flight recording, plots and playback \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The source comprises roughly 3{,}600 lines of Python, plus about 1{,}800 lines of tests.

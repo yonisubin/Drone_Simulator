@@ -1,0 +1,458 @@
+\chapter{Flight-Control Firmware}\label{ch:firmware}
+
+The firmware is the part of the system that would run on the vehicle's microcontroller. Every
+\(2\unit{ms}\) it receives a \code{SensorReadings} record and returns four motor commands. It first
+updates its \emph{estimate} of the vehicle state from the readings (\cref{sec:fw-estimator}), then
+runs the \emph{controller}, which turns the pilot's setpoint and the estimate into motor commands
+(\cref{sec:fw-cascade,sec:fw-mixer}). It never accesses the true state.
+
+% ==================================================================================================
+\section{State estimation}\label{sec:fw-estimator}
+
+\subsection{Initial alignment}
+On the first reading the attitude is initialised from gravity and heading. At rest the
+accelerometer measures \(\vect f = \Rot^\top(0,0,g)^\top\), from which
+\begin{equation}
+  \hat\phi_0 = \atantwo(f_y, f_z), \qquad
+  \hat\theta_0 = \atantwo\!\big(-f_x,\ \sqrt{f_y^2 + f_z^2}\big), \qquad
+  \hat\psi_0 = \psi_m ,
+\end{equation}
+with \(\hat\psi_0 = 0\) if no magnetometer sample is available yet.
+
+\subsection{Attitude: a Mahony filter with GPS-acceleration compensation}
+The attitude estimator is a discrete Mahony complementary filter (\cref{sec:bg-estimation},
+\cite{mahony2008nonlinear}). At each \(2\unit{ms}\) step it forms two error vectors in the body
+frame:
+
+\paragraph{Tilt error.} The accelerometer measures specific force \(\vect f_m\). The filter predicts
+what it \emph{should} measure given the estimated attitude, and the cross product of the measured
+and predicted unit vectors is the rotation (axis times sine of angle) that would align them:
+\begin{equation}\label{eq:tilt-error}
+  \vect e_{\text{tilt}} = \frac{\vect f_m}{\|\vect f_m\|} \times
+     \hat\Rot^\top\frac{\vect r}{\|\vect r\|}, \qquad
+  \vect r = \hat{\vect a}_{\text{GPS}} + \begin{pmatrix}0\\0\\g\end{pmatrix}.
+\end{equation}
+The reference \(\vect r\) is the key engineering decision of the estimator. A textbook Mahony
+filter uses \(\vect r = (0,0,g)\): it assumes the vehicle is not accelerating, so that the
+accelerometer points ``up''. For a multirotor this assumption fails badly. A tilted quadrotor
+accelerates horizontally, and in that state its accelerometer measures almost exactly its own
+thrust axis \cite{martin2010true}; the filter then concludes it is more level than it really is,
+and the controller, trusting the estimate, tilts further. In the simulator a \(20^\circ\) roll
+command with the textbook reference produced a true roll that kept growing to
+\ResRollFinalNaive\(^\circ\) while the estimate still read about \(19^\circ\) (\cref{fig:roll-step}).
+
+The fix, following the approach of the DCM algorithm used in ArduPilot \cite{premerlani2009dcm},
+is to predict the specific force \emph{including} the vehicle's acceleration. The world
+acceleration is obtained by differencing successive GPS velocity samples (10\,Hz) and smoothing
+them with a first-order low-pass filter of time constant \(0.2\unit{s}\):
+\begin{equation}
+  \hat{\vect a}_{\text{GPS}} \leftarrow \hat{\vect a}_{\text{GPS}}
+    + \big(1 - e^{-\Delta t_{\text{GPS}}/0.2}\big)\left(\frac{\vect v_{m,k} - \vect v_{m,k-1}}{\Delta t_{\text{GPS}}} - \hat{\vect a}_{\text{GPS}}\right).
+\end{equation}
+With this reference the same command settles at \ResRollFinalCompensated\(^\circ\); the remaining
+error is due to the GPS sampling and filter lag.
+
+The tilt correction is also \emph{gated}: it is skipped when \(\big|\|\vect f_m\| - \|\vect r\|\big|
+> 1.5\unit{m/s^2}\), which happens during hard manoeuvres, ground impacts and free fall, when the
+accelerometer carries no reliable attitude information.
+
+\paragraph{Heading error.} The latest magnetometer heading \(\psi_m\) gives a yaw error
+\(\Delta\psi = \mathrm{wrap}(\psi_m - \hat\psi)\), rotated into the body frame as
+\(\vect e_{\text{head}} = \hat\Rot^\top(0, 0, \Delta\psi)^\top\). The latest sample is used at every
+step even though the magnetometer only updates at 50\,Hz. Applying the correction only when a new
+sample arrived made it ten times weaker than intended, too weak to cancel the gyro bias, and the
+heading drifted at about \(0.1^\circ/\mathrm{s}\).
+
+\paragraph{Update.} With gains \(k_P = 0.5\unit{s^{-1}}\) (tilt), \(k_H = 0.5\unit{s^{-1}}\) (heading)
+and \(k_I = 0.1\unit{s^{-1}}\) (bias), the filter computes
+\begin{align}
+  \vect e &= k_P\,\vect e_{\text{tilt}} + k_H\,\vect e_{\text{head}}, \\
+  \hat{\vect b}_g &\leftarrow \hat{\vect b}_g - k_I\Big(\vect e_{\text{tilt}} + \tfrac{k_H}{k_P}\vect e_{\text{head}}\Big)\Delta t
+    \quad\text{if } \|\vect e_{\text{tilt}}\| < 0.05 \text{ and } |\Delta\psi| < 0.05, \label{eq:bias-update}\\
+  \hat\quat &\leftarrow \mathrm{normalise}\Big(\hat\quat + \tfrac12\,\hat\quat\qmul\big(0,\ \vect\omega_m - \hat{\vect b}_g + \vect e\big)\,\Delta t\Big).
+\end{align}
+The bias-corrected rate \(\vect\omega_m - \hat{\vect b}_g\) is also the angular-rate estimate used by
+the controller's inner loop.
+
+\begin{decision}{Learn the gyro bias only once converged}
+The condition in \cref{eq:bias-update} --- learning the bias only while the attitude error is
+below \(0.05\unit{rad} \approx 3^\circ\) --- prevents \emph{bias windup}. Without it, a large
+initial or disturbance-induced attitude error is integrated into the bias estimate as if it were
+gyro drift, and must then be unlearned slowly. \Cref{fig:bias-learning} shows the effect after
+the estimate is deliberately knocked \(15^\circ\) off: with the original gain of 0.02 and no gate, the
+bias error grows to \(1.15^\circ/\mathrm{s}\) and decays with a time constant of \(k_P/k_I =
+25\unit{s}\). With the gate and \(k_I = 0.1\) (time constant \(5\unit{s}\), damping ratio
+\(k_P/(2\sqrt{k_I}) \approx 0.8\)) learning pauses until the attitude has re-converged, and the bias
+is then learned within about twenty seconds without the large excursion.
+\end{decision}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{bias_learning}
+\caption[Gyro-bias learning and attitude convergence]{The estimator of a level, stationary vehicle
+is knocked \(15^\circ\) off at \(t = 0\). Left: gyro-bias estimation error. Right: estimated tilt,
+which should converge to zero; the dotted line is the floor imposed by the unobservable horizontal
+accelerometer bias.}
+\label{fig:bias-learning}
+\end{figure}
+
+\paragraph{The accuracy floor.} The tilt estimate in \cref{fig:bias-learning} cannot converge to
+zero. A horizontal accelerometer bias \(\vect b_{a,xy}\) is indistinguishable from a tilt of
+\(\|\vect b_{a,xy}\|/g\) (\cref{sec:bg-estimation}); with the default noise model this floor is
+\ResTiltFloorDeg\(^\circ\). Real flight controllers remove it with a level calibration on the
+ground. The test suite asserts against the floor rather than pretending it does not exist.
+
+\subsection{Position and velocity: per-axis Kalman filters}
+Translational state is estimated by three independent Kalman filters (\cref{sec:bg-estimation},
+\cite{kalman1960new}), one per world axis, each with state \(\vect x = (p, v, b)\): position,
+velocity and accelerometer bias along that axis. The input is the measured specific force rotated
+into the world frame with gravity removed,
+\(a = \big(\hat\Rot\,\vect f_m - (0,0,g)^\top\big)_{\text{axis}}\), and the prediction model is
+constant acceleration over the step:
+\begin{equation}
+  \vect x_{k+1} = \underbrace{\begin{pmatrix}1 & \Delta t & -\tfrac12\Delta t^2\\ 0 & 1 & -\Delta t\\ 0 & 0 & 1\end{pmatrix}}_{\mathbf F}\vect x_k
+  + \underbrace{\begin{pmatrix}\tfrac12\Delta t^2\\ \Delta t\\ 0\end{pmatrix}}_{\mathbf G} a_k,
+  \qquad
+  \mathbf Q = \mathbf G\mathbf G^\top\sigma_a^2 + \begin{pmatrix}0&0&0\\0&0&0\\0&0&\sigma_b^2\Delta t\end{pmatrix},
+\end{equation}
+with \(\sigma_a = 0.5\unit{m/s^2}\) and \(\sigma_b = 0.01\unit{m/s^2}\). Each measurement is a scalar
+observation of one state component, so the update needs no matrix inversion: the barometer
+observes \(z\)-position (\(\sigma = 0.1\unit{m}\)); GPS observes \(x\)- and \(y\)-position
+(\(\sigma = 0.2\unit{m}\)) and all three velocities (\(\sigma = 0.05\unit{m/s}\)).
+
+\begin{decision}{Three small filters instead of one large one}
+A full navigation filter would estimate position, velocity, attitude and biases jointly in a
+single extended Kalman filter \cite{groves2013principles}. Here attitude is handled by the
+complementary filter, which leaves the translational problem linear and almost decoupled by axis.
+Three 3-state filters are cheaper, numerically benign, and sufficient: in flight they track the
+truth to within \(0.1\unit{m}\) vertically and \(0.25\unit{m}\) horizontally
+(\cref{sec:res-estimator}).
+\end{decision}
+
+\subsection{Home}
+Like a real flight controller, the firmware knows only positions relative to \emph{home}, where it
+powered up; it never learns the site's absolute altitude. Home is the mean of the first 25 barometer
+samples and the first 20 GPS samples, and the controller refuses to take off until both are
+complete (\code{home\_ready}, about two seconds after power-up; the equivalent of ``waiting for GPS
+lock''). Both rules were forced by tests. With home taken from a single noisy sample, the vehicle
+hovered with a permanent offset of up to \(0.2\unit{m}\). And when a test commanded take-off
+immediately, the vehicle climbed while home was being averaged and home came out too high.
+
+% ==================================================================================================
+\section{PID controllers}\label{sec:fw-pid}
+
+All feedback loops share one PID implementation \cite{astrom2006advanced}. At each step, with
+error \(e_k = r_k - y_k\) between setpoint \(r\) and measurement \(y\):
+\begin{align}
+  d_k^{\text{raw}} &= -\frac{y_k - y_{k-1}}{\Delta t}, &
+  d_k &= d_{k-1} + \alpha\,(d_k^{\text{raw}} - d_{k-1}), \quad \alpha = \frac{\Delta t}{\Delta t + 1/(2\pi f_c)}, \\
+  u_k^{\ast} &= u_{\text{ff}} + k_P e_k + I_{k} + k_D d_k, &
+  u_k &= \sat_{[-u_{\max},\,u_{\max}]}(u_k^\ast), \\
+  I_{k+1} &= \sat_{[-I_{\max},\,I_{\max}]}\big(I_k + k_I e_k \Delta t\big) &&\text{unless } u_k \ne u_k^\ast \text{ and } e_k u_k^\ast > 0 .
+\end{align}
+The derivative acts on the measurement, not the error, so a setpoint step produces no
+``derivative kick''. It is low-pass filtered at \(f_c = 40\unit{Hz}\) so that sensor noise is not
+amplified, and the integrator is both clamped and frozen while the output is saturated in the
+direction that would increase it further (conditional integration). When the error reverses, the
+controller therefore responds immediately instead of first unwinding an accumulated integral.
+
+% ==================================================================================================
+\section{The control cascade}\label{sec:fw-cascade}
+
+The controller is a cascade of nested loops (\cref{fig:cascade}), each producing the setpoint of
+the next inner loop, in the structure that has become standard for multirotors
+\cite{mahony2012multirotor,lee2010geometric}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=4.5mm, >={Stealth[length=2.2mm]},
+  b/.style={draw,rounded corners=2pt,fill=white,align=center,font=\scriptsize,minimum height=9mm,minimum width=14mm},
+  l/.style={font=\tiny,above,align=center}]
+  \node[b] (pos) {position\\setpoint};
+  \node[b,right=of pos] (vel) {velocity\\setpoint};
+  \node[b,right=of vel] (acc) {accel.};
+  \node[b,right=of acc] (tv) {thrust\\vector};
+  \node[b,right=of tv] (att) {attitude\\\(\quat_d\)};
+  \node[b,right=of att] (rate) {rate\\setpoint};
+  \node[b,right=of rate] (tq) {torque};
+  \node[b,below=7mm of tq] (mix) {mixer};
+  \node[b,right=4mm of mix] (cmd) {\(u_{1..4}\)};
+  \draw[->] (pos) -- node[l] {P\\1/s} (vel);
+  \draw[->] (vel) -- node[l] {PID} (acc);
+  \draw[->] (acc) -- (tv);
+  \draw[->] (tv) -- node[l] {geom.} (att);
+  \draw[->] (att) -- node[l] {P\\6/s} (rate);
+  \draw[->] (rate) -- node[l] {PID\\20/s} (tq);
+  \draw[->] (tq) -- (mix);
+  \draw[->] (tv.south) |- node[pos=0.75,below,font=\tiny] {collective thrust} (mix.west);
+  \draw[->] (mix) -- (cmd);
+\end{tikzpicture}
+\caption[The control cascade]{The control cascade. Each loop runs at 500\,Hz but is designed to be
+several times slower than the loop inside it. ANGLE mode enters at the attitude block; position
+and velocity modes enter at the left.}
+\label{fig:cascade}
+\end{figure}
+
+\subsection{Vertical channel}
+For a climb-rate command \(\dot z_c\) the controller integrates a hold target,
+\(z_h \leftarrow z_h + \dot z_c\Delta t\) (clamped to within \(2\unit{m}\) of the estimate), and
+for an altitude command it sets \(z_h = z_c\) directly. Then
+\begin{equation}
+  v_{z,d} = \sat\!\big(k_{P,z}(z_h - \hat z) + \dot z_c\big), \qquad
+  a_{z,d} = \mathrm{PID}_z(v_{z,d},\ \hat v_z),
+\end{equation}
+with \(k_{P,z} = 1.5\unit{s^{-1}}\), climb and descent limited to \(3\) and \(2\unit{m/s}\), and the
+PID output limited to \(\pm g\).
+
+\subsection{Horizontal channel}
+Velocity commands move a horizontal hold target in the same way; position commands set it
+directly and may carry velocity and acceleration feed-forward terms \(\vect v_{\text{ff}}\),
+\(\vect a_{\text{ff}}\) (\cref{sec:fw-feedforward}):
+\begin{equation}
+  \vect v_{d} = \sat_{\|\cdot\| \le v_{\max}}\!\big(k_{P,xy}(\vect p_h - \hat{\vect p}) + \vect v_{\text{ff}}\big),
+  \qquad
+  \vect a_{d} = \sat_{\|\cdot\| \le 4}\!\big(\mathrm{PID}_{xy}(\vect v_d, \hat{\vect v}) + \vect a_{\text{ff}}\big),
+\end{equation}
+with \(k_{P,xy} = 1\unit{s^{-1}}\) and \(v_{\max} = 5\unit{m/s}\) (or a mission's speed limit).
+
+\subsection{From acceleration to attitude}\label{sec:fw-thrust-vector}
+This step is the geometric heart of multirotor control. The vehicle can only push along its own
+\(z\) axis, so the desired acceleration fixes both the direction the vehicle must face and the
+thrust it must produce. The required force is
+\begin{equation}
+  \vect F_d = m\begin{pmatrix} a_{x,d} \\ a_{y,d} \\ g + a_{z,d}\end{pmatrix},
+\end{equation}
+with \(F_{d,z} \ge 0.1\,mg\), and its horizontal part is scaled down if necessary so that the tilt
+does not exceed \(30^\circ\) (\(\|\vect F_{d,xy}\| \le F_{d,z}\tan 30^\circ\)). The desired body
+\(z\) axis is the force direction, and the desired heading \(\psi_d\) fixes the rest of the attitude
+\cite{lee2010geometric,mellinger2011minimum}:
+\begin{equation}
+  \vect z_d = \frac{\vect F_d}{\|\vect F_d\|}, \quad
+  \vect x_c = \begin{pmatrix}\cos\psi_d\\ \sin\psi_d\\ 0\end{pmatrix}, \quad
+  \vect y_d = \frac{\vect z_d \times \vect x_c}{\|\vect z_d \times \vect x_c\|}, \quad
+  \vect x_d = \vect y_d \times \vect z_d, \quad
+  \Rot_d = \big(\vect x_d\ \ \vect y_d\ \ \vect z_d\big),
+\end{equation}
+converted to a quaternion \(\quat_d\) with Shepperd's method \cite{shepperd1978quaternion}. The
+collective thrust is the projection of \(\vect F_d\) onto the \emph{current} body \(z\) axis,
+\(F_c = \max\big(0,\ \vect F_d\cdot\hat\Rot\,\vect e_z\big)\), so that a vehicle which has not yet
+finished tilting does not push in the wrong direction.
+
+In ANGLE mode the pilot commands roll and pitch directly, so \(\quat_d\) comes from the commanded
+Euler angles and the held heading, and the collective is tilt-compensated so that a tilted vehicle
+still supports its weight:
+\(F_c = m(g + a_{z,d})/\max(\cos\hat\phi\cos\hat\theta,\ 0.5)\).
+
+\subsection{Attitude and rate control}
+The attitude error is the quaternion \(\quat_e = \hat\quat^*\qmul\quat_d\), sign-normalised so
+that \(q_{e,w} \ge 0\) (\cref{sec:bg-quaternions}). Twice its vector part is approximately the
+rotation vector to the target in the body frame, and a proportional law produces the rate
+setpoint:
+\begin{equation}
+  \vect\omega_d = \sat\!\big(2\,\mathbf K_{\text{att}}\,\vect q_{e,v} + \vect\omega_{\text{ff}}\big),
+  \qquad \mathbf K_{\text{att}} = \mathrm{diag}(6, 6, 3)\unit{s^{-1}},
+\end{equation}
+where \(\vect\omega_{\text{ff}} = \hat\Rot^\top(0, 0, \dot\psi_c)^\top\) feeds forward a commanded
+yaw rate, and the rates are limited to \(300^\circ/\mathrm{s}\) in roll and pitch and
+\(120^\circ/\mathrm{s}\) in yaw. The rate loop is a PID per axis whose output is an \emph{angular
+acceleration}; multiplying by the inertia and adding the gyroscopic term gives the torque
+demand:
+\begin{equation}
+  \vect\alpha_d = \mathrm{PID}_{\text{rate}}(\vect\omega_d,\ \hat{\vect\omega}), \qquad
+  \vect\tau_d = \Inertia\,\vect\alpha_d + \hat{\vect\omega}\times(\Inertia\hat{\vect\omega}).
+\end{equation}
+Expressing the rate gains in units of angular acceleration makes them independent of the
+airframe's inertia, so the same gains suit a heavier or lighter vehicle.
+
+\subsection{Bandwidth separation}\label{sec:fw-bandwidth}
+The gains were chosen so that each loop is substantially slower than the loop inside it
+(\cref{sec:bg-control}). Ignoring the integral and derivative terms, the rate loop of one axis sees
+a plant consisting of the motor lag and an integrator from angular acceleration to rate, giving the
+open-loop transfer function
+\begin{equation}
+  L(s) = \frac{k_P}{s(\tau_m s + 1)}, \qquad k_P = 20\unit{s^{-1}},\ \tau_m = 0.03\unit{s}.
+\end{equation}
+The gain crossover \(|L(j\omega_c)| = 1\) satisfies \(\omega_c^2(1 + \tau_m^2\omega_c^2) = k_P^2\),
+whose solution is \(\omega_c \approx 17.7\unit{rad/s}\). The phase there is
+\(-90^\circ - \arctan(\tau_m\omega_c) = -117.9^\circ\), a phase margin of about \(62^\circ\).
+The \(2\unit{ms}\) control period and its zero-order hold add roughly \(3\unit{ms}\) of effective
+delay, costing another \(3^\circ\), so the margin is close to \(59^\circ\): well damped.
+
+Treating the closed rate loop as a fast first-order system, the attitude loop with
+\(k_{\text{att}} = 6\unit{s^{-1}}\) crosses over near \(6\unit{rad/s}\), three times slower. Tilt
+produces horizontal acceleration \(g\tan\theta \approx g\theta\), so the velocity loop with
+\(k_P = 2\unit{s^{-1}}\) crosses over near \(2\unit{rad/s}\), and the position loop at
+\(1\unit{s^{-1}}\) slower still. The resulting separation of two to three times per stage is what
+keeps the cascade stable without explicit modelling of the coupling between loops.
+
+\subsection{Setpoints, hold targets and feed-forward}\label{sec:fw-feedforward}
+A \code{Setpoint} selects, independently per channel, what the pilot commands
+(\cref{tab:setpoint}). Rate-type commands (velocity, climb rate, yaw rate) move internal hold
+targets; releasing the controls freezes them, so the vehicle holds altitude, position and heading
+with no extra logic. Each hold target is leashed to \(2\unit{m}\) from the estimate, so it cannot run
+away when the vehicle is physically blocked --- for example by the ground during a descent.
+
+\begin{table}[ht]
+\centering\small
+\caption{Setpoint channels and their options.}\label{tab:setpoint}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Channel} & \textbf{Options} \\ \midrule
+horizontal & \code{attitude} (roll/pitch angles); \code{velocity} (world, m/s); \code{position} (m, with optional velocity and acceleration feed-forward); \code{rates} (body rates, acro) \\
+vertical & \code{climb\_rate} (m/s); \code{altitude} (m above home); \code{thrust} (open loop, multiple of hover thrust) \\
+heading & \code{yaw\_rate} (rad/s); \code{yaw} (rad) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Feed-forward matters whenever the target moves. Following a circle of radius \(r\) at speed \(v\)
+requires a velocity tangent to the circle and a \emph{centripetal acceleration} \(v^2/r\) toward its
+centre. Without feed-forward, the feedback loops can produce both only from standing errors: the
+vehicle lags behind the target and is pulled outward, because the only way the velocity loop can
+demand inward acceleration is to be behind its setpoint. The mission engine therefore supplies
+\begin{equation}
+  \vect v_{\text{ff}} = v\,\hat{\vect t}, \qquad \vect a_{\text{ff}} = \frac{v^2}{r}\,\hat{\vect n}_{\text{in}},
+\end{equation}
+with \(\hat{\vect t}\) the unit tangent and \(\hat{\vect n}_{\text{in}}\) the unit inward normal,
+the approach justified by the differential flatness of multirotor dynamics
+\cite{mellinger2011minimum,faessler2018differential}. On a \(5\unit{m}\) circle at \(2.5\unit{m/s}\),
+velocity feed-forward alone gives a mean radius of \ResCircleRadiusNoff\unit{m}; adding the
+centripetal term reduces it to \ResCircleRadiusFf\unit{m} (\cref{fig:circle}).
+
+% ==================================================================================================
+\section{Control allocation: the mixer}\label{sec:fw-mixer}
+
+The mixer converts the collective thrust \(F_c\) and torque demand \(\vect\tau_d\) into four motor
+commands. It inverts the allocation matrix of \cref{eq:allocation} (using the pseudo-inverse, which
+for an X quadrotor is the exact inverse) to obtain the required motor thrusts, then inverts the
+static thrust curve:
+\begin{equation}
+  \vect T = \mathbf B^{+}\begin{pmatrix}F_c\\ \vect\tau_d\end{pmatrix}, \qquad
+  u_i = \sqrt{T_i / T_{\max}}, \qquad T_{\max} = k_T\,\omega_{\max}^2 .
+\end{equation}
+
+\begin{decision}{Mix in physical units}
+Many hobby flight controllers mix linearly in command space (\(u_i = u_{\text{coll}} \pm u_{\text{roll}}
+\pm \dots\)). Because thrust grows with the square of the command, that makes the effective torque
+gain depend on throttle. Mixing in newtons and inverting the thrust curve makes the plant seen by the
+controller linear, torque in and torque out, at every throttle. A test verifies that the mixer's
+commands, applied to the \emph{physics} motor model, reproduce the requested thrust to a relative
+\(10^{-6}\) and torques to \(10^{-9}\unit{N\,m}\).
+\end{decision}
+
+\paragraph{Saturation priorities.} Real motors cannot produce negative thrust or exceed
+\(T_{\max}\), and the request often does not fit during aggressive manoeuvres. Writing the motor
+thrusts as a collective part plus differential parts, \(\vect T = \vect T_c + \vect T_{rp} +
+\vect T_{y}\), the mixer gives things up in a deliberate order:
+\begin{enumerate}
+  \item \textbf{Roll and pitch are protected first}, since losing them loses the vehicle. If the
+        spread \(\max(\vect T_{rp}) - \min(\vect T_{rp})\) alone exceeds the usable range, the
+        roll--pitch part is scaled down to fit and yaw is dropped.
+  \item \textbf{Yaw is next.} Otherwise the largest fraction \(\lambda \in [0,1]\) of the yaw part
+        for which \(\vect T_{rp} + \lambda\vect T_y\) still fits is found by bisection.
+  \item \textbf{Collective is sacrificed last.} The whole set is shifted by the smallest offset that
+        brings every motor within \([T_{\min}, T_{\max}]\); climbing slightly slower is harmless.
+\end{enumerate}
+The lower bound \(T_{\min}\) corresponds to an idle command of 5\,\%, so that armed motors keep
+spinning, as real ESCs do. This ordering is why a full-throttle climb retains attitude control, and
+why the vehicle recovers after being knocked past \(30^\circ\) of tilt (\cref{sec:res-recovery}).
+
+% ==================================================================================================
+\section{Flight states}\label{sec:fw-states}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=2.6cm, >={Stealth[length=2.4mm]},
+  s/.style={draw,rounded corners=5pt,fill=white,minimum width=24mm,minimum height=10mm,align=center,font=\small},
+  t/.style={font=\scriptsize,align=center}]
+  \node[s] (dis) {Disarmed\\{\scriptsize motors off}};
+  \node[s,right=of dis] (land) {Landed\\{\scriptsize idle 5\,\%}};
+  \node[s,right=of land] (fly) {Flying\\{\scriptsize full control}};
+  \draw[->] (dis) to[bend left=15] node[t,above] {arm} (land);
+  \draw[->] (land) to[bend left=15] node[t,below] {disarm} (dis);
+  \draw[->] (land) to[bend left=15] node[t,above] {climb commanded\\and home ready} (fly);
+  \draw[->] (fly) to[bend left=15] node[t,below] {descending, \(|\hat v_z| < 0.25\),\\\(F_c < 0.6\,mg\) for 0.5\,s} (land);
+  \draw[->] (fly.north) to[out=110,in=70] node[t,above] {disarm} (dis.north);
+\end{tikzpicture}
+\caption[Flight-state machine]{Flight states. While landed the integrators are held at zero and
+the hold targets track the estimate, so a take-off always starts cleanly.}
+\label{fig:states}
+\end{figure}
+
+The flight controller is a small state machine (\cref{fig:states}). Take-off begins when the pilot
+commands a climb faster than \(0.2\unit{m/s}\) or an altitude more than \(0.3\unit{m}\) above the
+estimate, provided home is calibrated. Landing is detected from a signature that only occurs when
+something solid is underneath: the controller wants to descend, the estimated vertical speed is
+near zero, and the collective has fallen below 60\,\% of hover thrust, for half a second.
+
+% ==================================================================================================
+\section{Manual flight modes}\label{sec:fw-manual}
+
+The keyboard pilot offers three modes, cycled in flight with one key (\cref{tab:modes}).
+
+\begin{table}[ht]
+\centering\small
+\caption{Manual flight modes.}\label{tab:modes}
+\begin{tabularx}{\linewidth}{@{}l X X@{}}
+\toprule
+\textbf{Mode} & \textbf{Keys command} & \textbf{On release} \\ \midrule
+RAW & each motor's command directly (\(\pm0.15\) per second, collective \(\pm0.3\) per second, fine adjustment \(\times0.2\)) & commands stay where they are --- the vehicle is unstable \\
+ANGLE & tilt up to \(20^\circ\), climb rate \(\pm2\unit{m/s}\), yaw rate \(\pm90^\circ/\mathrm{s}\) & level; altitude and heading held; drifts with wind \\
+POSITION & velocity up to \(4\unit{m/s}\) relative to the heading, climb and yaw rate & stops and holds position, even in wind \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The firmware's estimator runs in every mode, including RAW: it is the same microcontroller, and the
+estimate must be ready the instant the pilot switches. Switching from RAW to a stabilised mode
+calls \code{engage()}, which captures the current estimate as the hold targets, resets the
+integrators and takes over from whatever the vehicle is doing --- including recovering from a
+tumble the pilot started (\cref{sec:res-manual}). Switching from a stabilised mode to RAW copies the
+controller's last motor commands into the raw controller, so nothing jumps.
+
+% ==================================================================================================
+\section{Missions}\label{sec:fw-missions}
+
+A mission is an ordered list of steps. The \code{MissionRunner} starts each step, lets it steer the
+flight controller (or, for the \code{motors} step, the motors directly), and advances when the step
+reports completion or its timeout expires (\cref{tab:steps}). Completion is judged from the
+controller's \emph{estimate}: a mission runner is the companion computer, and it cannot see the truth
+either. When a step times out, the runner records a note and continues, as real autopilots do with
+an unreachable waypoint, rather than aborting the flight.
+
+\begin{table}[ht]
+\centering\small
+\caption{Mission steps, their completion criteria and default timeouts.}\label{tab:steps}
+\begin{tabularx}{\linewidth}{@{}l X l@{}}
+\toprule
+\textbf{Step} & \textbf{Behaviour and completion} & \textbf{Timeout} \\ \midrule
+\code{arm} & arms; done when home is calibrated & 30\,s \\
+\code{takeoff} & climbs to altitude; done when \(|\hat z - z_c| < 0.2\unit{m}\) and \(|\hat v_z| < 0.3\unit{m/s}\) & 20\,s \\
+\code{hover}/\code{wait} & holds the current position for a duration & duration + 1\,s \\
+\code{goto} & flies to \((x,y,z)\) with optional speed limit and heading; done within 0.3\,m & 60\,s \\
+\code{yaw} & turns to a heading; done within \(3^\circ\) and \(|\hat r| < 0.2\unit{rad/s}\) & 15\,s \\
+\code{circle} & flies to the circle, then around it with feed-forward; done after the requested laps & \(2\times\)nominal + 30\,s \\
+\code{flip} & acrobatic roll or pitch flip (below); skipped below 4\,m & 10\,s \\
+\code{motors} & raw commands for a duration, bypassing the controller, which then re-engages & duration + 1\,s \\
+\code{land} & descends at 0.7\,m/s; done when landing is detected & 60\,s \\
+\code{disarm} & stops the motors & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Missions are written in YAML or in Python (\cref{app:missions}). Both build the same list of steps;
+Python adds loops and computed coordinates, but a step list is built before take-off and cannot
+react to live data during the flight --- a deliberate simplification.
+
+\paragraph{The flip.} The flip reproduces how human pilots perform the manoeuvre in acro mode:
+\begin{enumerate}
+  \item \emph{Boost}: \(0.3\unit{s}\) at 1.6 times hover thrust, level, to gain upward speed.
+  \item \emph{Spin}: a body-rate command of \(720^\circ/\mathrm{s}\) about the roll or pitch axis, with
+        thrust cut to 0.3 times hover so the vehicle does not drive itself toward the ground while
+        inverted. The rotation is tracked by integrating the estimated body rate.
+  \item \emph{Recover}: \(40^\circ\) before a full turn the controller is re-engaged with a position
+        hold at the pre-flip position and altitude; it completes the rotation and climbs back. The
+        step ends when the tilt is below \(10^\circ\) and the vertical speed below \(1\unit{m/s}\).
+\end{enumerate}
+In the demonstration mission the flip rotates the vehicle by \ResFlipSweptDeg\(^\circ\) in total
+and loses \ResFlipHeightLoss\unit{m} of height (\cref{sec:res-missions}).

@@ -1,0 +1,417 @@
+\chapter{Background and Key Concepts}\label{ch:background}
+
+This chapter introduces the concepts the rest of the report builds on. Each section explains one
+idea from first principles and points to the place in the simulator where it is used.
+
+% ==================================================================================================
+\section{How a multirotor flies}\label{sec:bg-multirotor}
+
+A quadcopter carries four fixed-pitch propellers on arms around a central body
+(\cref{fig:frame}). Each propeller, spun by an electric motor, pushes air downward and produces
+an upward \emph{thrust} \(T_i\) along the propeller axis. Because the air resists the spinning
+blades, each propeller also exerts a \emph{reaction torque} \(Q_i\) on the frame, opposite to its
+direction of rotation \cite{leishman2006principles}. Diagonal propellers spin in the same
+direction and adjacent ones in opposite directions, so in hover the reaction torques cancel.
+
+All of the vehicle's motion is produced by just four numbers --- the rotor speeds --- which
+combine into four ``virtual'' control inputs \cite{bouabdallah2004design,mahony2012multirotor}:
+
+\begin{description}[leftmargin=1.6cm,style=nextline]
+  \item[Collective] Speeding all rotors up or down changes the total thrust: the vehicle climbs or
+        descends.
+  \item[Roll] More thrust on one side than the other creates a torque about the forward axis.
+  \item[Pitch] More thrust at the front than the back creates a torque about the lateral axis.
+  \item[Yaw] Speeding up the counter-clockwise pair while slowing the clockwise pair (keeping total
+        thrust constant) leaves an unbalanced reaction torque that turns the vehicle about the
+        vertical axis.
+\end{description}
+
+\begin{keyconcept}{Underactuation}
+A rigid body in space has six degrees of freedom (three translations, three rotations), but a
+quadcopter has only four independent inputs and can only push along its own vertical axis. To
+move sideways it must first \emph{tilt}, so that part of its thrust points horizontally. Attitude
+and horizontal motion are therefore inseparably coupled, and the controller must manage them as a
+cascade: decide the acceleration it wants, work out the tilt that produces it, and then
+command the torques that achieve that tilt (\cref{sec:fw-cascade}).
+\end{keyconcept}
+
+\begin{keyconcept}{Open-loop instability}
+Hover is an unstable equilibrium. Any small thrust imbalance produces a torque; the torque
+produces angular acceleration; the resulting tilt redirects thrust sideways and the vehicle
+accelerates away, tilting further. Nothing in the airframe's passive dynamics opposes this.
+\Cref{sec:res-raw} shows that a 2\,\% command imbalance tilts the simulated vehicle by
+\ResRawTiltZeropFives\(^\circ\) in half a second. Stable flight requires active feedback at a rate much
+faster than this divergence.
+\end{keyconcept}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[>={Stealth[length=2.5mm]}]
+  % arms (drawn first, rotors on top)
+  \draw[line width=3pt,black!55,line cap=round] (-45:2.2) -- (135:2.2);
+  \draw[line width=3pt,black!55,line cap=round] (45:2.2) -- (-135:2.2);
+  % rotors: position angle / label / spin text / colour / arrow direction
+  \foreach \a/\name/\spin/\col/\dir in {-45/M1 FR/CCW/org/1, 135/M2 RL/CCW/org/1, 45/M3 FL/CW/blk/-1, -135/M4 RR/CW/blk/-1} {
+    \fill[\col!12,draw=\col,thick] (\a:2.2) circle (0.75);
+    \node[font=\footnotesize\bfseries] at ($(\a:2.2)+(0,0.13)$) {\name};
+    \node[font=\scriptsize] at ($(\a:2.2)+(0,-0.22)$) {\spin};
+    \draw[->,\col,thick] ($(\a:2.2)+(0.62*\dir,0)$) arc[start angle={90-90*\dir}, delta angle={100*\dir}, radius=0.62];
+  }
+  % body with red nose marking the front (+x)
+  \fill[black!75,rounded corners=2pt] (-0.45,-0.3) rectangle (0.45,0.3);
+  \fill[red!70!black] (0.45,-0.11) rectangle (0.63,0.11);
+  % body-axis triad, drawn beside the airframe so nothing overlaps
+  \begin{scope}[shift={(4.3,-1.2)}]
+    \draw[->,very thick] (0,0) -- (1.3,0) node[right] {\(x_B\) (forward)};
+    \draw[->,very thick] (0,0) -- (0,1.3) node[above] {\(y_B\) (left)};
+    \draw[thick,fill=white] (0,0) circle (0.13);
+    \fill (0,0) circle (0.04);
+    \node[anchor=north,font=\small] at (0.2,-0.2) {\(z_B\) (up, out of page)};
+  \end{scope}
+\end{tikzpicture}
+\caption[Airframe, motor layout and body frame]{Airframe seen from above, nose (red) to the right.
+Motors are numbered as in the configuration file; diagonal pairs spin the same way (orange
+counter-clockwise, blue clockwise, as seen from above). The body frame is Forward--Left--Up, with
+its origin at the centre of mass. Each motor sits on an arm of length \(\ell = 0.225\unit{m}\) at
+\(45^\circ\) to the body axes, giving it a lever arm of \(\ell/\sqrt{2} = \ResArmMoment\unit{m}\)
+about both the roll and the pitch axis.}
+\label{fig:frame}
+\end{figure}
+
+% ==================================================================================================
+\section{Reference frames and attitude}\label{sec:bg-frames}
+
+\subsection{Frames}
+Two right-handed Cartesian frames are used throughout. The \emph{world} frame \(\{W\}\) is
+East--North--Up (ENU): its origin is on the ground at the take-off point, \(x\) points east, \(y\)
+north and \(z\) up, so that \(p_z\) is height above ground. The \emph{body} frame \(\{B\}\) is
+fixed to the airframe at its centre of mass, with \(x\) forward, \(y\) left and \(z\) up (FLU).
+Aerospace texts commonly use North--East--Down and Forward--Right--Down instead
+\cite{beard2012small}; ENU/FLU is the robotics convention and was chosen because a single z-up,
+right-handed convention throughout eliminates a whole class of sign errors (\cref{sec:arch-conventions}).
+
+\subsection{Rotation matrices}
+The orientation of \(\{B\}\) relative to \(\{W\}\) is a rotation: a \(3\times3\) matrix \(\Rot\)
+with \(\Rot^\top\Rot = \mathbf{1}\) and \(\det\Rot = +1\) (the special orthogonal group
+\(SO(3)\)). Its columns are the body axes expressed in world coordinates, and it maps vectors
+from body to world coordinates:
+\begin{equation}
+  \vect{x}_W = \Rot\,\vect{x}_B, \qquad \vect{x}_B = \Rot^\top \vect{x}_W .
+\end{equation}
+
+\subsection{Euler angles}
+A rotation can be described by three successive rotations about coordinate axes. The simulator
+uses the aerospace ZYX sequence: yaw \(\psi\) about \(z\), then pitch \(\theta\) about the new
+\(y\), then roll \(\phi\) about the new \(x\) \cite{kuipers1999quaternions}. Euler angles are
+intuitive and are used for display and for pilot commands, but they have two defects that matter
+for an aircraft that can flip: at \(\theta = \pm 90^\circ\) the roll and yaw axes align and one
+degree of freedom is lost (\emph{gimbal lock}), and every angle wraps at \(\pm180^\circ\), so
+interpolating or differencing them across the wrap gives nonsense.
+
+With FLU axes, a positive rotation about \(+y_B\) (left) lowers the nose; hence \emph{positive
+pitch is nose-down}, positive roll lowers the right side and positive yaw turns left
+(counter-clockwise seen from above). These signs, which surprise readers used to
+North--East--Down, follow directly from the right-hand rule.
+
+\subsection{Quaternions}\label{sec:bg-quaternions}
+A unit quaternion \(\quat = (q_w, \vect{q}_v) = (\cos\tfrac{\alpha}{2},\ \hat{\vect{n}}\sin\tfrac{\alpha}{2})\)
+represents a rotation by angle \(\alpha\) about unit axis \(\hat{\vect n}\)
+\cite{kuipers1999quaternions}. Quaternions represent every orientation smoothly, with no
+singularity, using four numbers and one constraint (\(\|\quat\| = 1\)); \(\quat\) and \(-\quat\)
+represent the same rotation. The Hamilton product composes rotations:
+\begin{equation}
+  \quat_a \qmul \quat_b = \begin{pmatrix} a_w b_w - \vect{a}_v\cdot\vect{b}_v \\
+  a_w\vect{b}_v + b_w\vect{a}_v + \vect{a}_v\times\vect{b}_v \end{pmatrix},
+\end{equation}
+and the conjugate \(\quat^* = (q_w, -\vect{q}_v)\) is the inverse rotation. The corresponding
+rotation matrix is
+\begin{equation}\label{eq:quat-rotmat}
+\Rot(\quat) = \begin{pmatrix}
+1-2(q_y^2+q_z^2) & 2(q_xq_y - q_wq_z) & 2(q_xq_z + q_wq_y)\\
+2(q_xq_y + q_wq_z) & 1-2(q_x^2+q_z^2) & 2(q_yq_z - q_wq_x)\\
+2(q_xq_z - q_wq_y) & 2(q_yq_z + q_wq_x) & 1-2(q_x^2+q_y^2)
+\end{pmatrix}.
+\end{equation}
+The reverse conversion uses Shepperd's numerically robust method, which branches on the largest
+diagonal element to avoid dividing by a small number \cite{shepperd1978quaternion}.
+
+If the body rotates with angular velocity \(\vect\omega\) (expressed in the body frame), the
+quaternion evolves as
+\begin{equation}\label{eq:quat-kinematics}
+  \dot{\quat} = \tfrac12\, \quat \qmul \begin{pmatrix} 0 \\ \vect\omega \end{pmatrix}.
+\end{equation}
+Numerical integration slowly violates \(\|\quat\| = 1\), so the quaternion is renormalised after
+every step.
+
+\begin{keyconcept}{Attitude error as a quaternion}
+The rotation that takes the current attitude \(\hat\quat\) to a desired one \(\quat_d\) is
+\(\quat_e = \hat\quat^{*}\qmul\quat_d\). For small errors its vector part is half the rotation
+vector, \(\vect{q}_{e,v} \approx \tfrac12\vect{\delta}\), expressed in the body frame --- exactly
+the quantity an attitude controller needs, and well defined at any attitude
+\cite{mahony2012multirotor}. Choosing the sign so that \(q_{e,w} \ge 0\) makes the vehicle always
+rotate the short way round.
+\end{keyconcept}
+
+% ==================================================================================================
+\section{Rigid-body dynamics}\label{sec:bg-rigid}
+
+The airframe is modelled as a single rigid body. Newton's second law for the centre of mass,
+written in the inertial world frame, is
+\begin{equation}
+  m\,\dot{\vect v} = \textstyle\sum \vect F ,
+\end{equation}
+and the rate of change of angular momentum \(\vect L = \Inertia\vect\omega\) equals the applied
+torque. Because the inertia tensor is constant only in the body frame, the derivative must be
+taken in the rotating frame, which introduces the \emph{gyroscopic} term
+\cite{goldstein2002classical}:
+\begin{equation}\label{eq:bg-euler}
+  \Inertia\,\dot{\vect\omega} + \vect\omega\times(\Inertia\vect\omega) = \vect\tau .
+\end{equation}
+These are Euler's rotation equations. For a body with three different principal moments of
+inertia, rotation about the intermediate axis is unstable (the ``tennis-racket'' effect); the
+cross-product term captures this and other couplings between axes during fast manoeuvres.
+Without external torque, rotational kinetic energy \(E = \tfrac12\vect\omega^\top\Inertia\vect\omega\)
+and the world-frame angular momentum \(\Rot\Inertia\vect\omega\) are conserved --- two invariants
+that make an excellent test of the integrator (\cref{sec:res-physics}).
+
+% ==================================================================================================
+\section{Numerical integration}\label{sec:bg-integration}
+
+The equations of motion form an ordinary differential equation (ODE) \(\dot{\vect x} =
+\vect f(\vect x, \vect u)\) in a 13-dimensional state \(\vect x = (\vect p, \vect v, \quat,
+\vect\omega)\), which must be advanced in discrete time steps \(\Delta t\).
+
+The simplest scheme, explicit (forward) Euler, \(\vect x_{k+1} = \vect x_k + \Delta t\,\vect
+f(\vect x_k)\), has a global error proportional to \(\Delta t\) and systematically injects energy
+into oscillatory and rotational motion. The classical fourth-order Runge--Kutta method (RK4)
+\cite{butcher2016numerical} evaluates the derivative four times per step,
+\begin{align}
+  \vect k_1 &= \vect f(\vect x_k), &
+  \vect k_2 &= \vect f(\vect x_k + \tfrac{\Delta t}{2}\vect k_1), \nonumber\\
+  \vect k_3 &= \vect f(\vect x_k + \tfrac{\Delta t}{2}\vect k_2), &
+  \vect k_4 &= \vect f(\vect x_k + \Delta t\,\vect k_3), \\
+  \vect x_{k+1} &= \vect x_k + \tfrac{\Delta t}{6}\,(\vect k_1 + 2\vect k_2 + 2\vect k_3 + \vect k_4), \nonumber
+\end{align}
+and has a global error proportional to \(\Delta t^4\): halving the step reduces the error
+sixteen-fold. \Cref{fig:integrators} compares the two schemes on the simulator's own dynamics.
+
+\begin{keyconcept}{Fixed time step}
+Physics engines that advance by the (variable) duration of each rendered frame produce results
+that depend on the frame rate and can become unstable when a frame is slow. The standard remedy
+is to integrate with a fixed \(\Delta t\) and let the renderer consume simulated time from an
+accumulator \cite{fiedler2004timestep}. The simulator does this (\cref{sec:arch-loop}), which
+makes every run reproducible and makes pause, slow motion and headless execution trivial.
+\end{keyconcept}
+
+% ==================================================================================================
+\section{Brushless motors and propellers}\label{sec:bg-motors}
+
+Multirotors use brushless DC motors driven by electronic speed controllers (ESCs). The flight
+controller sends each ESC a throttle command --- historically a pulse-width-modulated (PWM)
+signal, today often a digital protocol such as DShot --- and the ESC commutates the motor phases
+to drive it toward the corresponding speed. The rotor and propeller have inertia, so speed
+responds with a lag; to first order,
+\begin{equation}\label{eq:bg-motor-lag}
+  \tau_m\,\dot\omega = \omega_{\text{target}} - \omega ,
+\end{equation}
+with a time constant \(\tau_m\) of a few tens of milliseconds for this size of vehicle.
+
+\paragraph{Rotor thrust.} Momentum theory treats the rotor as an actuator disc of area
+\(A = \pi R^2\) that accelerates air to an induced velocity \(v_i\) at the disc. In hover this
+gives \(T = 2\rho A v_i^2\) and an ideal induced power \(P = T v_i = T^{3/2}/\sqrt{2\rho A}\)
+\cite{leishman2006principles}. Dimensional analysis of the full blade-element problem shows that
+thrust and torque scale with the square of tip speed:
+\begin{equation}\label{eq:bg-thrust}
+  T = C_T\,\rho A (\omega R)^2, \qquad Q = C_Q\,\rho A (\omega R)^2 R ,
+\end{equation}
+where the non-dimensional coefficients \(C_T\) and \(C_Q\) depend on blade geometry and are nearly
+constant over a propeller's operating range \cite{leishman2006principles,hoffmann2007quadrotor}.
+Grouping the constants gives the model used in practice, \(T = k_T\,\omega^2\) and
+\(Q = k_Q\,\omega^2\), with both proportional to air density. Since thrust grows with the
+\emph{square} of speed, a vehicle with a 2:1 thrust-to-weight ratio hovers at
+\(1/\sqrt2 \approx 71\,\%\) of full speed, not 50\,\%. Shaft power is \(P = Q\omega = k_Q\omega^3\).
+
+% ==================================================================================================
+\section{The atmosphere}\label{sec:bg-atmosphere}
+
+Rotor thrust and aerodynamic drag both scale with air density \(\rho\), which falls with
+altitude. Two physical laws determine the profile: the ideal-gas law \(p = \rho R_s T\) and
+hydrostatic balance, \(\dd p/\dd h = -\rho g\). If temperature decreases linearly with altitude,
+\(T(h) = T_0 - Lh\) (the lapse rate \(L\) being set by convection in the troposphere), combining
+the two and integrating gives
+\begin{equation}\label{eq:bg-isa}
+  \frac{p}{p_0} = \left(1 - \frac{Lh}{T_0}\right)^{g/(R_s L)}, \qquad \rho = \frac{p}{R_s T}.
+\end{equation}
+The International Standard Atmosphere (ISA) fixes the constants: \(T_0 = 288.15\unit{K}\),
+\(p_0 = 101\,325\unit{Pa}\), \(L = 6.5\unit{K/km}\), \(R_s = 287.05\unit{J/(kg\,K)}\), with an
+isothermal layer above the tropopause at \(11\unit{km}\) \cite{iso2533,ussa1976}. Altitudes in the
+standard tables are \emph{geopotential} (they absorb the variation of \(g\) with height); the
+simulator follows the same convention so that its densities can be checked against the tables
+directly.
+
+% ==================================================================================================
+\section{Wind, turbulence and stochastic processes}\label{sec:bg-wind}
+
+\paragraph{The wind profile.} Near the ground, friction slows the wind; the mean wind speed
+grows with height in the atmospheric boundary layer. A widely used engineering approximation is
+the power law \(w(h) = w_{\text{ref}}(h/h_{\text{ref}})^{\alpha}\), with \(\alpha \approx 1/7
+\approx 0.14\) over open terrain \cite{peterson1978power}.
+
+\paragraph{Turbulence as a random process.} Gusts are neither constant nor independent from one
+instant to the next: they build and decay over seconds. A process with exactly these properties
+is the Ornstein--Uhlenbeck (OU) process \cite{uhlenbeck1930theory}, defined by the stochastic
+differential equation
+\begin{equation}\label{eq:bg-ou}
+  \dd g = -\frac{g}{T_g}\,\dd t + \sigma\sqrt{\frac{2}{T_g}}\;\dd W_t ,
+\end{equation}
+where \(W_t\) is a Wiener process. It is stationary and Gaussian, with standard deviation
+\(\sigma\) and autocorrelation \(\mathrm{E}[g(t)g(t+\tau)] = \sigma^2 e^{-|\tau|/T_g}\): the gust
+``remembers'' its value for about \(T_g\) seconds. Because \cref{eq:bg-ou} is linear it can be
+sampled \emph{exactly} at any time step \cite{gillespie1996exact}:
+\begin{equation}\label{eq:bg-ou-exact}
+  g_{k+1} = g_k\,e^{-\Delta t/T_g} + \sigma\sqrt{1 - e^{-2\Delta t/T_g}}\;\xi_k, \qquad \xi_k \sim \mathcal N(0,1).
+\end{equation}
+The aerospace standard for gust modelling is the Dryden turbulence model \cite{milf8785c}, which
+shapes white noise through airspeed-dependent filters. The OU process is the first-order member of
+the same family; \cref{sec:physics-wind} explains why it was preferred here.
+
+% ==================================================================================================
+\section{Aerodynamic drag}\label{sec:bg-drag}
+
+A bluff body moving through air at moderate Reynolds number experiences a drag force
+proportional to the square of its speed \emph{relative to the air}:
+\begin{equation}
+  \vect F_{\text{drag}} = -\tfrac12\rho\,C_dA\,\|\vect v_{\text{rel}}\|\,\vect v_{\text{rel}},
+  \qquad \vect v_{\text{rel}} = \vect v - \vect w .
+\end{equation}
+The distinction between ground speed \(\vect v\) and airspeed \(\vect v_{\text{rel}}\) is
+fundamental: it is the reason wind pushes an aircraft. A quadcopter holding position in wind has
+zero ground speed but non-zero airspeed, and must lean into the wind to cancel the drag.
+
+% ==================================================================================================
+\section{Inertial and navigation sensors}\label{sec:bg-sensors}
+
+\paragraph{Gyroscope.} A MEMS rate gyroscope measures angular velocity in the body frame. Its
+dominant errors are a slowly varying \emph{bias} (an offset present even at rest) and white
+noise. Integrating a biased gyro produces an attitude error that grows linearly with time, so
+gyros alone cannot provide long-term attitude \cite{titterton2004strapdown}.
+
+\begin{keyconcept}{Specific force}
+An accelerometer does not measure acceleration. It measures \emph{specific force}: the
+non-gravitational force per unit mass acting on it, \(\vect f = \vect a - \vect g\), in its own
+frame \cite{titterton2004strapdown,groves2013principles}. A drone resting on the ground reads
+\(+9.81\unit{m/s^2}\) \emph{upward} (the ground pushing it); in free fall it reads zero. At rest
+or in steady flight, the reading points opposite to gravity and therefore reveals which way is
+``down'', which is what makes the accelerometer useful for attitude estimation --- and, as
+\cref{sec:fw-estimator} shows, what makes it misleading while the vehicle accelerates
+\cite{martin2010true}.
+\end{keyconcept}
+
+\paragraph{Barometer.} Air pressure decreases with altitude (\cref{eq:bg-isa}), so a pressure
+sensor gives altitude with decimetre-level noise but a slowly drifting offset; it is used for
+\emph{relative} height.
+
+\paragraph{Magnetometer.} Measures the Earth's magnetic field and, after compensating for tilt,
+gives heading.
+
+\paragraph{GNSS (GPS).} Gives position with metre-level (here \(0.2\unit{m}\)) noise and
+velocity, but at a low rate (5--10\,Hz) \cite{groves2013principles}.
+
+No single sensor is sufficient: the gyro is fast but drifts, the accelerometer is drift-free but
+corrupted by manoeuvring, GPS is accurate but slow. Combining them is the job of state
+estimation.
+
+% ==================================================================================================
+\section{State estimation}\label{sec:bg-estimation}
+
+\paragraph{Complementary filtering.} When two sensors measure the same quantity with errors in
+different frequency bands, a complementary filter combines them by high-pass filtering one and
+low-pass filtering the other with filters that sum to unity. For attitude, the gyro is trusted at
+high frequency and the accelerometer and magnetometer at low frequency. Mahony, Hamel and
+Pflimlin formulated this directly on the rotation group \cite{mahony2008nonlinear}: the
+estimated attitude is propagated with the measured rate plus a correction proportional to the
+misalignment between measured and predicted reference directions,
+\begin{equation}\label{eq:bg-mahony}
+  \dot{\hat\quat} = \tfrac12\,\hat\quat\qmul\big(0,\ \vect\omega_m - \hat{\vect b} + k_P\,\vect e\big),
+  \qquad \dot{\hat{\vect b}} = -k_I\,\vect e, \qquad \vect e = \sum_j \vect m_j\times\hat{\vect m}_j ,
+\end{equation}
+where \(\vect m_j\) are measured unit reference directions in the body frame (such as gravity)
+and \(\hat{\vect m}_j\) the same directions predicted from the estimate. The integral term learns
+the gyro bias. The filter is globally convergent, computationally trivial, and the basis of the
+DCM algorithm used in early ArduPilot \cite{premerlani2009dcm}.
+
+\paragraph{The Kalman filter.} For a linear system \(\vect x_{k+1} = \mathbf F\vect x_k +
+\mathbf G u_k + \vect w_k\) with measurements \(z_k = \mathbf H\vect x_k + v_k\) and Gaussian
+noises of covariance \(\mathbf Q\) and \(\mathbf R\), the Kalman filter \cite{kalman1960new}
+gives the minimum-variance estimate by alternating
+\begin{align}
+  \text{predict:}\quad & \hat{\vect x}^- = \mathbf F\hat{\vect x} + \mathbf G u, \qquad
+     \mathbf P^- = \mathbf F\mathbf P\mathbf F^\top + \mathbf Q, \\
+  \text{update:}\quad & \mathbf K = \mathbf P^-\mathbf H^\top(\mathbf H\mathbf P^-\mathbf H^\top + \mathbf R)^{-1},\quad
+     \hat{\vect x} = \hat{\vect x}^- + \mathbf K(z - \mathbf H\hat{\vect x}^-),\quad
+     \mathbf P = (\mathbf 1 - \mathbf K\mathbf H)\mathbf P^- .
+\end{align}
+The covariance \(\mathbf P\) tracks how uncertain the estimate is, and the gain \(\mathbf K\)
+automatically weighs a measurement against the prediction according to their uncertainties.
+
+\begin{keyconcept}{Observability}
+A quantity can only be estimated if it affects the measurements in a distinguishable way. A
+horizontal accelerometer bias of \(b\) and a tilt of \(b/g\) produce identical accelerometer
+readings in hover, so neither can be separated from the other using the accelerometer alone:
+the bias is \emph{unobservable}. This sets a hard floor on tilt accuracy (\cref{sec:fw-estimator});
+real flight controllers remove it with a level calibration.
+\end{keyconcept}
+
+% ==================================================================================================
+\section{Feedback control}\label{sec:bg-control}
+
+\paragraph{PID control.} The proportional--integral--derivative controller
+\begin{equation}
+  u(t) = k_P\,e(t) + k_I\int_0^t e\,\dd t' + k_D\,\frac{\dd e}{\dd t}
+\end{equation}
+is the workhorse of industrial and flight control \cite{astrom2006advanced}. The proportional term
+reacts to the present error, the integral term removes steady-state error caused by constant
+disturbances (an unbalanced motor, a steady wind), and the derivative term adds damping.
+Practical implementations need three refinements, all used here: \emph{derivative on
+measurement} (differentiating the measured value rather than the error, so that a setpoint step
+does not cause a ``derivative kick''), a \emph{low-pass filter} on the derivative so that it does
+not amplify sensor noise, and \emph{anti-windup}, which stops the integral from accumulating while
+the actuator is saturated \cite{astrom2006advanced,astrom2008feedback}.
+
+\paragraph{Cascade control and bandwidth separation.} When a plant is a chain of integrators ---
+torque to angular rate to angle to acceleration to velocity to position --- it is natural to nest
+controllers, each producing the setpoint for the next inner loop. The cascade is stable and easy
+to tune if each inner loop is several times faster (has a higher \emph{bandwidth}) than the loop
+around it, so that from the outer loop's point of view the inner loop simply ``does what it is
+told'' \cite{astrom2008feedback,mahony2012multirotor}. The gain crossover frequency \(\omega_c\)
+and the \emph{phase margin} --- how far the open-loop phase is from \(-180^\circ\) at
+\(\omega_c\) --- quantify speed and robustness respectively.
+
+\paragraph{Feed-forward.} Feedback reacts to errors after they appear. When the required control
+action is known in advance --- for instance the centripetal acceleration needed to follow a circle
+--- adding it directly (feed-forward) removes the tracking error that feedback alone would need
+in order to generate it. Quadrotor dynamics are \emph{differentially flat}: the inputs needed to
+follow a smooth trajectory can be computed from the trajectory and its derivatives, which is the
+theoretical basis for position, velocity and acceleration feed-forward
+\cite{mellinger2011minimum,faessler2018differential}.
+
+\paragraph{Control allocation.} The controller decides a desired \emph{wrench} (total thrust and
+three torques); control allocation, or \emph{mixing}, finds actuator commands that produce it.
+With four rotors and four wrench components the map is square and invertible, but the actuators
+are bounded (thrust cannot be negative or exceed a maximum), so when a request is infeasible the
+allocator must decide what to give up.
+
+% ==================================================================================================
+\section{Related work}\label{sec:bg-related}
+
+Research and industry rely on several mature simulators. Gazebo \cite{koenig2004gazebo} with the
+RotorS framework \cite{furrer2016rotors} provides multirotor dynamics within the ROS ecosystem;
+AirSim \cite{shah2018airsim} and Flightmare \cite{song2020flightmare} add photorealistic rendering
+for perception and learning research; and the PX4 \cite{meier2015px4} and ArduPilot flight stacks
+provide software-in-the-loop simulation of production autopilots. Textbooks such as Beard and
+McLain \cite{beard2012small} develop the modelling and control of small aircraft analytically, and
+tutorials such as \cite{mahony2012multirotor} survey multirotor modelling, estimation and control.
+This project occupies a different niche: a self-contained, readable implementation in which the
+physics, the estimator and the controller are written from first principles, kept strictly
+separate, and individually verified, with an interactive viewer that lets a learner fly the
+vehicle at every level from raw motor speeds to autonomous missions.

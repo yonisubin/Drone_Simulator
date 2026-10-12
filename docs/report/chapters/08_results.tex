@@ -1,0 +1,298 @@
+\chapter{Verification and Results}\label{ch:results}
+
+This chapter presents the evidence that the simulator behaves correctly: the automated test
+suite, quantitative closed-loop results, and visual checks. Every number quoted here comes from a
+simulator run made by the figure-generation script or from an assertion in the test suite.
+
+% ==================================================================================================
+\section{Test strategy and inventory}\label{sec:res-strategy}
+
+The suite contains 173 automated tests (\cref{tab:tests}), 37 of which fly the full closed loop for
+many simulated seconds and are marked as ``flight'' tests. As described in
+\cref{sec:method-tests}, tests assert physically meaningful outcomes against independent
+references, so that they validate the \emph{model} rather than restating the implementation.
+
+\begin{table}[ht]
+\centering\small
+\caption{Test inventory.}\label{tab:tests}
+\begin{tabularx}{\linewidth}{@{}l r X@{}}
+\toprule
+\textbf{Test module} & \textbf{Tests} & \textbf{What is verified} \\ \midrule
+\code{test\_config} & 3 & configuration loads; motors can lift the vehicle; yaw-balanced layout \\
+\code{test\_math3d} & 7 & Euler round trips; rotation matrices orthonormal; sign conventions \\
+\code{test\_rigid\_body} & 13 & free fall; torque response; energy and momentum conservation; ground contact, friction, crashes \\
+\code{test\_motor} & 16 & first-order lag; clamping; hover thrust; torque signs on every axis; tipping and yaw \\
+\code{test\_environment} & 21 & ISA tables; hover vs.\ altitude; gravity; drag; terminal velocity; wind shear; gust statistics \\
+\code{test\_faults\_battery\_ground\_effect} & 11 & ground effect; motor health; battery voltage and drain; fault compensation \\
+\code{test\_sim} & 7 & control rate; command hold; accumulator; time scale, pause, frame cap; reset \\
+\code{test\_transforms} & 4 & physics-to-viewer coordinate conversion \\
+\code{test\_keyboard} & 10 & raw keyboard control; take-off and open-loop instability through the full simulation \\
+\code{test\_pid} & 6 & proportional, integral clamp, anti-windup, derivative on measurement, filtering \\
+\code{test\_mixer} & 8 & wrench reproduced through the physics motors; saturation priorities; idle floor \\
+\code{test\_sensors\_estimator} & 8 & sensor statistics and rates; alignment; bias learning; recovery; in-flight accuracy \\
+\code{test\_flight\_controller} & 10 & hover, attitude step, wind, gusts, goto, yaw, thin air, landing, knock recovery \\
+\code{test\_manual} & 8 & flight modes; take-off; altitude and position hold; yaw; raw-to-angle recovery; landing \\
+\code{test\_mission} & 24 & parsing and validation; example missions; timeouts; flip; raw step; headless CLI \\
+\code{test\_stage8\_tools} & 12 & live tuning; replay accuracy and continuity; plotting; CLI options \\
+\code{test\_viz\_smoke} & 5 & viewer modules import; scripted keys; pilot interfaces \\
+\midrule
+\textbf{Total} & \textbf{173} & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================================================================================================
+\section{Physical models}\label{sec:res-physics}
+
+\Cref{tab:physics-checks} summarises the verification of the open-loop physics against analytical
+solutions, conservation laws and published data. The corresponding figures are in
+\cref{ch:physics}.
+
+\begin{table}[ht]
+\centering\small
+\caption{Verification of the physical models.}\label{tab:physics-checks}
+\begin{tabularx}{\linewidth}{@{}X X l@{}}
+\toprule
+\textbf{Check} & \textbf{Reference} & \textbf{Result} \\ \midrule
+Free fall over 2\,s & \(\tfrac12gt^2\) & error \(< 10^{-9}\unit{m}\) \\
+Torque-free tumble, 20\,s & energy and momentum conserved & relative error \ResEnergyErrorRkFourTwoZeros \\
+Constant torque & \(\dot\omega = \tau/I\) on each axis & exact to \(10^{-9}\) \\
+Motor step response & first-order lag, \(\tau_m = 30\unit{ms}\) & 63.2\,\% at \(t = \tau_m\) \\
+Hover command & \(4k_T(u\,\omega_{\max})^2 = mg\) & \ResHoverCommand{} \\
+Air density, 0--15\,km & ISA tables \cite{ussa1976} & within 0.2\,\% \\
+Hover command at 2000\,m & \(\sqrt{\rho_0/\rho}\) & \ResHoverTwoZeroZeroZeroRatio\(\times\) sea level \\
+Terminal velocity & \(\sqrt{2mg/(\rho C_dA)}\), \(v_t\tanh(gt/v_t)\) & within 1\,\% \\
+Gust standard deviation & \(\sigma_g = 2\), \(0.3\sigma_g = 0.6\unit{m/s}\) & \ResGustStdEast, \ResGustStdUp\unit{m/s} \\
+Gust correlation & \(e^{-\tau/T_g}\) & matches (\cref{fig:gusts}) \\
+Ground effect at 10\,cm & Cheeseman--Bennett & \(\kappa = \ResGroundEffectOneZerocm\) \\
+Battery endurance at 100\,W shaft & coulomb count, \(\approx\)9.5\,A & 650--1000\,s (asserted) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================================================================================================
+\section{Open-loop behaviour}\label{sec:res-raw}
+
+Flown in raw mode, the vehicle behaves as the analysis of \cref{sec:physics-raw} predicts. A
+perfectly balanced climb stays perfectly level --- the test suite checks that the tilt stays below
+\(10^{-6}\unit{rad}\). A small imbalance tips it over within a fraction of a second: 2\,\% more
+command on one side produces \ResRawTiltZeropFives\(^\circ\) of roll after 0.5\,s
+(\cref{fig:raw}), and a 0.2\,s tap on a single motor's key flips and crashes the vehicle, after
+which the prop-strike rule stops all rotors. \Cref{fig:shot-raw} shows such a tumble in the viewer.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\linewidth]{shot_raw}
+\caption[Raw mode in the viewer]{Raw mode: motor 1 commanded at 73.1\,\% instead of 70.7\,\%. The
+vehicle has rolled past \(-120^\circ\) and is about to strike the ground. The display shows each
+motor's command and speed.}
+\label{fig:shot-raw}
+\end{figure}
+
+% ==================================================================================================
+\section{State estimation in flight}\label{sec:res-estimator}
+
+In a 20-second position hold with all sensor noise and biases active, the estimate tracks the truth
+closely (\cref{fig:hover}, right). Across the test suite's in-flight check, the errors remain below
+\(1.5^\circ\) in attitude, \(0.1\unit{m}\) in height, \(0.25\unit{m}\) horizontally and
+\(0.2\unit{m/s}\) in velocity. The attitude bound is dominated by the unobservable
+accelerometer-bias floor of \ResTiltFloorDeg\(^\circ\) (\cref{sec:fw-estimator}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{hover}
+\caption[Position hold in still air]{Position hold at 5\,m in still air with noisy, biased sensors.
+Left: true position error. Right: true height and the flight controller's estimate.}
+\label{fig:hover}
+\end{figure}
+
+% ==================================================================================================
+\section{Closed-loop control}\label{sec:res-control}
+
+\paragraph{Hover.} The project's acceptance criterion was a hover within \(\pm0.1\unit{m}\) of the
+setpoint in still air. Over 20 seconds the largest vertical error is \ResHoverZMaxErrCm\unit{cm}
+and the largest horizontal error \ResHoverXyMaxErrCm\unit{cm} (\cref{fig:hover}, left). The
+horizontal error is larger because GPS, the only absolute horizontal reference, is twice as noisy
+as the barometer and five times slower.
+
+\paragraph{Attitude step.} A \(20^\circ\) roll command in ANGLE mode reaches the \(\pm2^\circ\) band
+after \ResRollTimeToTwodeg\unit{s}, peaks at \ResRollPeak\(^\circ\) and settles at
+\ResRollFinalCompensated\(^\circ\) (\cref{fig:roll-step}). The same figure shows the alternative that
+was rejected: with the textbook accelerometer reference the true roll keeps growing to
+\ResRollFinalNaive\(^\circ\) while the estimate reads about \(19^\circ\).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{roll_step}
+\caption[Attitude step response]{A \(20^\circ\) roll step in ANGLE mode, with the estimator's
+accelerometer reference compensated by GPS-derived acceleration (blue, used) and without it
+(orange). Solid lines are truth, dashed lines the controller's estimate.}
+\label{fig:roll-step}
+\end{figure}
+
+\paragraph{Wind.}\label{sec:res-wind} \Cref{fig:wind-step} shows the vehicle in a position hold at
+5\,m when a \(5\unit{m/s}\) east wind is switched on suddenly. The wind at that height, reduced by
+the shear profile, is \ResWindStepWindAtDrone\unit{m/s}. The vehicle is pushed
+\ResWindStepMaxDisplacementCm\unit{cm} downwind, then the integrators of the velocity loop absorb
+the new steady disturbance and it returns to the setpoint, pitched nose-up into the wind by
+\ResWindStepFinalPitch\(^\circ\). The drag balance of \cref{sec:physics-drag},
+\(\theta = -\arctan\!\big(\tfrac12\rho C_dA w^2/(mg)\big)\), predicts \ResWindStepPitchTheory\(^\circ\);
+the difference is within the estimator's tilt-accuracy floor. With \(4\unit{m/s}\) of crosswind and
+\(1.5\unit{m/s}\) of gusts, the test suite requires and obtains a position hold within one metre.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{wind_step}
+\caption[Disturbance rejection]{A \(5\unit{m/s}\) wind switched on at \(t = 3\unit{s}\) during a
+position hold. Left: downwind displacement. Right: pitch (negative is nose-up in the FLU frame).}
+\label{fig:wind-step}
+\end{figure}
+
+\paragraph{Altitude.}\label{sec:res-altitude} From a site at 3000\,m, where the air is 26\,\% thinner,
+the controller holds a 5\,m hover within \(0.15\unit{m}\) without being told the altitude; its
+integrator supplies the extra throttle.
+
+\paragraph{Recovery.}\label{sec:res-recovery} Hit in flight with a body rate of
+\((8, -6, 3)\unit{rad/s}\), the vehicle tilts by more than \(30^\circ\), then recovers to within
+\(5^\circ\) of level and \(1\unit{m}\) of its position within four seconds without crashing. This
+depends on the mixer's saturation priorities (\cref{sec:fw-mixer}), which protect roll and pitch
+authority while the motors are saturated.
+
+% ==================================================================================================
+\section{Manual flight}\label{sec:res-manual}
+
+The manual-flight tests drive the keyboard pilot exactly as a user would, by holding keys:
+\begin{itemize}
+  \item In ANGLE mode, holding the climb key takes off; releasing it holds the altitude within
+        \(0.25\unit{m}\). Holding ``forward'' pitches the vehicle nose-down by more than \(10^\circ\);
+        releasing it levels the vehicle, which continues to drift, as expected without position hold.
+  \item In POSITION mode the vehicle moves at the commanded speed, stops when the key is released
+        (speed below \(0.3\unit{m/s}\)) and then holds that position within \(0.3\unit{m}\). After a
+        \(90^\circ\) left turn, ``forward'' moves it north, confirming the heading-relative mapping.
+  \item Tipping the vehicle more than \(15^\circ\) in RAW mode and then switching to ANGLE mode:
+        the controller takes over and levels it within three seconds without a crash.
+  \item Holding the descend key lands the vehicle, and the landing is detected.
+\end{itemize}
+
+% ==================================================================================================
+\section{Missions}\label{sec:res-missions}
+
+All three example missions complete without a crash, with every step finishing normally rather than
+timing out, and land within one metre of home: a tour of all step types in 3\,m/s of wind with
+gusts; a square flown from a Python loop; and a survey pattern in a 6\,m/s gusting crosswind at a
+1500\,m site. \Cref{fig:mission} shows the demonstration mission's telemetry as produced by the
+plotting tool: the twelve steps along the top, the take-off, the 10\,m transit, the circle, the
+flip (visible as the spike in roll), the raw-motor step (a dip in the motor commands) and the
+landing. The mission takes \ResDemoMissionTime\unit{s} and ends \ResDemoFinalXyErr\unit{m} from home.
+The flip rotates the vehicle by \ResFlipSweptDeg\(^\circ\) in total and costs
+\ResFlipHeightLoss\unit{m} of height.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{mission_demo}
+\caption[Demonstration mission telemetry]{Telemetry of the demonstration mission
+(\code{missions/demo.yaml}), generated by the simulator's plotting tool. Solid: truth;
+dashed: flight-controller estimate; dotted: setpoint. Vertical lines mark step boundaries.}
+\label{fig:mission}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[b]{0.38\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{circle}
+  \caption[Circle tracking with and without feed-forward]{Circle tracking at 2.5\,m/s with and
+  without centripetal acceleration feed-forward.}
+  \label{fig:circle}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.58\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{shot_circle}\\[3pt]
+  \includegraphics[width=\linewidth]{shot_replay_flip}
+  \caption[Missions in the viewer]{Top: the demonstration mission on its circle, banked
+  \(9^\circ\) inward. Bottom: the flip, replayed from telemetry, at \(-146^\circ\) of roll with the
+  rotors throttled down.}
+  \label{fig:shots-mission}
+\end{minipage}
+\end{figure}
+
+% ==================================================================================================
+\section{Faults}\label{sec:res-faults}
+
+With the front-right motor limited to 85\,\% of its rated speed, the controller holds position
+within \(0.3\unit{m}\) by commanding that motor harder than its neighbours. A completely dead motor
+brings the quadcopter down, as it would with any controller that lacks a dedicated
+reduced-actuation mode \cite{mueller2014stability}.
+
+In ANGLE mode, a 20\,\% weak motor exposed a tuning error (\cref{fig:motor-fault}). At 80\,\%
+speed the rear-left motor delivers only 64\,\% of the thrust the mixer expects, a deficit of about
+\(0.88\unit{N}\) in hover, which removes about \(0.14\unit{N\,m}\) of torque on both the roll and
+pitch axes --- \(17\unit{rad/s^2}\) in the angular-acceleration units of the rate loop. Because the
+mixer still believes the motor is healthy, only part of any correction it asks of that motor
+materialises, so the rate integrators must request more than this: with the limit raised, they
+were measured to settle at \(26.8\unit{rad/s^2}\) on both axes. With the original integrator limit of \(20\unit{rad/s^2}\) they saturated, and the vehicle
+settled with a standing tilt of \ResFaultTiltFinalOld\(^\circ\), drifting steadily. Raising the limit
+to \(40\unit{rad/s^2}\), about 20\,\% of the available authority, lets the integrator trim the fault
+fully and the tilt decays to \ResFaultTiltFinalNew\(^\circ\).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.62\linewidth]{motor_fault}
+\caption[Weak-motor compensation]{Tilt in ANGLE mode after motor 2 loses 20\,\% of its top speed,
+with the rate integrator limited to 20 (original) and 40\,rad/s\(^2\) (final).}
+\label{fig:motor-fault}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\linewidth]{shot_tuning}
+\caption[Live tuning and fault injection]{Live tuning in the viewer: 4\,m/s of wind and motor 2 at
+80\,\% health, set from the tuning panel (right). The POSITION-mode controller holds the vehicle in
+place, leaning into the wind; the battery readout shows 16.5\,V at 9.7\,A.}
+\label{fig:shot-tuning}
+\end{figure}
+
+% ==================================================================================================
+\section{Battery}\label{sec:res-battery}
+
+With the battery model enabled and a deliberately small \(300\unit{mAh}\) pack, the vehicle hovers
+while the pack drains (\cref{fig:battery}). The voltage falls linearly with charge from about
+\(16.4\unit{V}\) under load, and the flight controller --- which has no knowledge of the battery ---
+raises the mean motor command from \ResBatteryCmdStart\,\% to \ResBatteryCmdEnd\,\% to keep
+hovering. The pack is empty after \ResBatteryEmptyTime\unit{s}. Hover current is
+\ResBatteryHoverCurrent\unit{A}, so the standard \(2200\unit{mAh}\) pack would last about 13 minutes.
+The model has no low-voltage cut-off: after the charge reaches zero the open-circuit voltage stays at
+its empty value and the vehicle keeps flying, whereas a real lithium-polymer cell's voltage collapses
+when fully discharged (\cref{sec:discussion-limitations}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{battery}
+\caption[Battery discharge in hover]{Hover on a 300\,mAh pack. Left: terminal voltage. Right: the
+mean motor command rises as the voltage sags.}
+\label{fig:battery}
+\end{figure}
+
+% ==================================================================================================
+\section{Visual verification}\label{sec:res-visual}
+
+Using scripted key input and automatic screenshots (\cref{sec:method-visual}), the viewer was
+checked for: correct orientation and colouring of the model (front arms red, counter-clockwise
+rotors orange, clockwise rotors blue, matching \cref{fig:frame}); the wind arrow pointing downwind;
+the trail and ground shadow; motor bars responding to commands with the expected lag; correct
+display of crashes and landings; the tuning panel; and missions and replays rendering mid-manoeuvre
+(\cref{fig:shot-raw,fig:shots-mission,fig:shot-tuning}). These checks found two defects that no
+unit test could have: a height pole placed exactly at the take-off point, which hid the vehicle, and
+an apparently missing ground shadow, which turned out to be correct behaviour --- the chase camera's
+vertical field of view simply does not include the ground beneath a vehicle more than about two
+metres up.
+
+% ==================================================================================================
+\section{Performance}\label{sec:res-performance}
+
+On the development laptop one physics step (environment, motors, RK4 integration) takes about
+\(0.2\unit{ms}\), so physics alone uses about 20\,\% of real time at \(1\unit{kHz}\). With the full
+flight stack --- sensors, estimator and controller at \(500\unit{Hz}\) --- a simulated second costs
+about \(0.4\unit{s}\) of wall time. The viewer therefore runs in real time, after about a second of
+start-up lag, and headless missions run about 2.4 times faster than real time. The full test suite
+takes about four and a half minutes; the subset without closed-loop flights takes about one minute.

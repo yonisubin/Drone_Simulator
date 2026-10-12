@@ -1,0 +1,88 @@
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+This report presents \emph{Drone Sim}, a three-dimensional quadcopter simulator written in Python
+in which the aircraft is flown the way an embedded flight controller flies it: by commanding the
+speed of four brushless motors several hundred times per second. The simulator couples a
+six-degree-of-freedom rigid-body model integrated with a fourth-order Runge--Kutta scheme at
+\(1\unit{kHz}\) to physically grounded sub-models of the propulsion system (first-order motor
+dynamics and quadratic rotor thrust and torque), the International Standard Atmosphere, gravity,
+sheared steady wind with Ornstein--Uhlenbeck turbulence, quadratic aerodynamic drag on airspeed,
+Cheeseman--Bennett ground effect, a lithium-polymer battery with load-dependent voltage sag, and
+ground contact with friction and crash detection.
+
+Flight control is implemented as a separate firmware layer that, like real hardware, never
+observes the true state. It receives only the outputs of simulated sensors --- a gyroscope and
+accelerometer with power-up biases and noise, a barometer, a magnetometer and a \(10\unit{Hz}\) GPS
+--- and fuses them with a Mahony complementary attitude filter and per-axis Kalman filters.
+A cascaded controller (position, velocity, thrust vector, quaternion attitude, body rate) and a
+physically based control-allocation mixer with saturation priorities produce the four motor
+commands. Three manual flight modes (raw per-motor control, self-levelling and position hold),
+scripted missions in YAML or Python including acrobatic flips, a 3D viewer, live parameter tuning,
+fault injection, telemetry recording, plotting and replay complete the system.
+
+The work was carried out in nine verified stages and is covered by 173 automated tests that check
+physically meaningful outcomes rather than implementation details. In closed loop with noisy
+sensors the simulated aircraft holds a hover to within \ResHoverZMaxErrCm\unit{cm} vertically,
+tracks a \(20^\circ\) attitude command to \ResRollFinalCompensated\(^\circ\), holds position in a
+\(5\unit{m/s}\) wind by pitching into it (\ResWindStepFinalPitch\(^\circ\) against the
+\ResWindStepPitchTheory\(^\circ\) predicted by the drag balance), and completes a twelve-step demonstration mission that includes
+a flip. The report documents the models, the control and estimation theory, the architecture,
+and --- in detail --- the engineering decisions, several of which were forced by defects that the
+test suite exposed.
+
+\chapter*{Acknowledgements}
+\addcontentsline{toc}{chapter}{Acknowledgements}
+
+% Edit this section to reflect your own acknowledgements and your institution's disclosure rules.
+I thank my supervisor, \ReportSupervisor, for their guidance. The software described in this
+report was developed with the assistance of an AI coding assistant (Anthropic's Claude, via
+Claude Code), which was used for implementation, testing and drafting documentation under my
+direction; all design choices, results and text were reviewed by me. The open-source projects on
+which this work builds --- NumPy~\cite{harris2020numpy}, Matplotlib~\cite{hunter2007matplotlib},
+Panda3D~\cite{panda3d} and Ursina~\cite{ursina} --- are gratefully acknowledged.
+
+\chapter*{Nomenclature}
+\addcontentsline{toc}{chapter}{Nomenclature}
+
+\begin{longtable}{@{}p{0.2\linewidth}p{0.6\linewidth}p{0.14\linewidth}@{}}
+\toprule
+\textbf{Symbol} & \textbf{Meaning} & \textbf{Unit} \\ \midrule
+\endhead
+\multicolumn{3}{@{}l}{\emph{Frames and kinematics}} \\
+\(\{W\}, \{B\}\) & world (East--North--Up) and body (Forward--Left--Up) frames & -- \\
+\(\vect{p}, \vect{v}\) & position and velocity of the centre of mass in \(\{W\}\) & m, m/s \\
+\(\quat = (q_w, q_x, q_y, q_z)\) & unit quaternion rotating \(\{B\}\) to \(\{W\}\) & -- \\
+\(\Rot(\quat)\) & rotation matrix, \(\vect{x}_W = \Rot\,\vect{x}_B\) & -- \\
+\(\phi, \theta, \psi\) & roll, pitch, yaw (ZYX Euler angles) & rad \\
+\(\vect{\omega}\) & body angular rate in \(\{B\}\) & rad/s \\
+\(\qmul\) & quaternion (Hamilton) product & -- \\[3pt]
+\multicolumn{3}{@{}l}{\emph{Rigid body}} \\
+\(m\) & vehicle mass (1.0) & kg \\
+\(\Inertia = \mathrm{diag}(I_{xx}, I_{yy}, I_{zz})\) & inertia tensor (0.0082, 0.0082, 0.0149) & kg\,m\(^2\) \\
+\(\vect{F}, \vect{\tau}\) & force and torque & N, N\,m \\
+\(g\) & gravitational acceleration (9.81) & m/s\(^2\) \\[3pt]
+\multicolumn{3}{@{}l}{\emph{Propulsion}} \\
+\(u_i\) & motor command of motor \(i\), \(0 \le u_i \le 1\) & -- \\
+\(\omega_i\) & rotor speed & rad/s \\
+\(\omega_{\max}\) & rotor speed at full command (1000) & rad/s \\
+\(\tau_m\) & motor time constant (0.03) & s \\
+\(k_T, k_Q\) & thrust and torque coefficients (\(4.9\times10^{-6}\), \(7.8\times10^{-8}\)) & N\,s\(^2\), N\,m\,s\(^2\) \\
+\(T_i, Q_i\) & rotor thrust and reaction torque & N, N\,m \\
+\(\ell\) & arm length (0.225) & m \\
+\(s_i\) & spin sign, \(+1\) counter-clockwise from above & -- \\
+\(h_i\) & motor health (fault injection), \(0 \le h_i \le 1\) & -- \\[3pt]
+\multicolumn{3}{@{}l}{\emph{Environment}} \\
+\(\rho, \rho_0\) & air density and its sea-level value (1.225) & kg/m\(^3\) \\
+\(T, p\) & air temperature and pressure & K, Pa \\
+\(\vect{w}\) & wind velocity in \(\{W\}\) & m/s \\
+\(C_d A\) & drag coefficient times reference area (0.05) & m\(^2\) \\
+\(\sigma_g, T_g\) & gust standard deviation and correlation time & m/s, s \\[3pt]
+\multicolumn{3}{@{}l}{\emph{Estimation and control}} \\
+\(\hat{(\cdot)}\) & estimate of a quantity by the flight controller & -- \\
+\(\vect{f}\) & specific force measured by the accelerometer & m/s\(^2\) \\
+\(\vect{b}_g, \vect{b}_a\) & gyroscope and accelerometer biases & rad/s, m/s\(^2\) \\
+\(k_P, k_I, k_D\) & proportional, integral and derivative gains & various \\
+\(\Delta t\) & time step (physics 1\,ms, control 2\,ms) & s \\
+\bottomrule
+\end{longtable}

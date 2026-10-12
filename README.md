@@ -118,4 +118,11 @@ The plot shows truth against the flight controller's estimate against its setpoi
 .venv/Scripts/python -m pytest -m "not flight"    # skip the slow closed-loop flights (~1 min)
 ```
 
-`docs/PLAN.md` is the staged development plan. `CLAUDE.md` describes the architecture for contributors.
+## Further reading
+
+| Document | What's in it |
+|---|---|
+| `docs/Drone_Sim_Capstone_Report.pdf` | Full capstone-style report (LaTeX source in `docs/report/`): theory, models, derivations, results, citations |
+| `docs/DESIGN.md` | The architecture, the engineering decisions behind it, and the physics and control theory the code implements |
+| `docs/PLAN.md` | The staged development plan |
+| `CLAUDE.md` | Conventions for contributors |
