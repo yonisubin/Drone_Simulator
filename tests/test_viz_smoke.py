@@ -5,7 +5,11 @@ import importlib
 
 import pytest
 
+from dronesim.config import load_config
 from dronesim.control.keyboard import RawKeyboardControl
+from dronesim.control.manual import ManualPilot
+from dronesim.firmware.flight_controller import FlightController
+from dronesim.firmware.params import firmware_params
 
 
 @pytest.mark.parametrize("module", ["dronesim.viz.app", "dronesim.viz.hud", "dronesim.viz.drone_model"])
@@ -26,6 +30,7 @@ def test_key_script_parsing_and_timing():
 def test_keyboard_control_satisfies_pilot_ui():
     from dronesim.viz.app import PassivePilotUI, PilotUI
 
-    for pilot in (RawKeyboardControl(["FR", "RL", "FL", "RR"]), PassivePilotUI("demo")):
+    manual = ManualPilot(FlightController(firmware_params(load_config())), ["FR", "RL", "FL", "RR"])
+    for pilot in (RawKeyboardControl(["FR", "RL", "FL", "RR"]), PassivePilotUI("demo"), manual):
         for name in PilotUI.__annotations__ | {k: None for k in vars(PilotUI) if not k.startswith("_")}:
             assert hasattr(pilot, name), f"{type(pilot).__name__} lacks {name}"

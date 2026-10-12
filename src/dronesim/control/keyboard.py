@@ -85,7 +85,7 @@ class RawKeyboardControl:
     def _is_held(self, keys: Iterable[str]) -> bool:
         return any(key in self.held for key in keys)
 
-    def tick(self, t: float, dt: float) -> np.ndarray:
+    def tick(self, t: float, dt: float, sensors=None) -> np.ndarray:
         if not self.armed:
             return np.zeros(self.count)
         k = self.keymap

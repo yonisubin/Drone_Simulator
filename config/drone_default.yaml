@@ -43,6 +43,53 @@ environment:
     reference_height: 10.0      # m above ground where `steady` applies
     seed: 0                     # RNG seed for reproducible gusts
 
+# Simulated sensor hardware (truth -> noisy readings). The IMU is sampled every firmware tick.
+sensors:
+  seed: 1                       # RNG seed for sensor noise and power-up biases
+  gyro_noise: 0.003             # rad/s, white noise std dev per sample
+  gyro_bias: 0.01               # rad/s, std dev of the constant per-axis bias drawn at power-up
+  accel_noise: 0.05             # m/s^2
+  accel_bias: 0.05              # m/s^2
+  baro_rate_hz: 50
+  baro_noise: 0.1               # m of altitude
+  mag_rate_hz: 50
+  mag_noise: 0.02               # rad of heading
+  gps_rate_hz: 10
+  gps_position_noise: 0.2       # m
+  gps_velocity_noise: 0.05      # m/s
+
+# Flight-controller firmware parameters (what you'd tune on a real FC).
+firmware:
+  idle_command: 0.05            # motor command while armed on the ground (ESC idle spin)
+  limits:
+    max_tilt_deg: 30.0
+    max_rate_deg: 300.0         # roll/pitch body rate limit
+    max_yaw_rate_deg: 120.0
+    max_speed: 5.0              # m/s horizontal, position/velocity modes
+    max_climb_rate: 3.0         # m/s
+    max_descent_rate: 2.0       # m/s
+    max_accel: 4.0              # m/s^2 horizontal
+  rate_pid:                     # output: angular acceleration (rad/s^2) per rad/s of rate error
+    roll:  {kp: 20.0, ki: 10.0, kd: 0.3, i_limit: 20.0}
+    pitch: {kp: 20.0, ki: 10.0, kd: 0.3, i_limit: 20.0}
+    yaw:   {kp: 8.0,  ki: 2.0,  kd: 0.0, i_limit: 5.0}
+  angle_p: [6.0, 6.0, 3.0]      # rad/s of rate setpoint per rad of attitude error (roll, pitch, yaw)
+  velocity_pid:                 # output: acceleration (m/s^2) per m/s of velocity error
+    xy: {kp: 2.0, ki: 0.5, kd: 0.0, i_limit: 3.0}
+    z:  {kp: 4.0, ki: 2.0, kd: 0.0, i_limit: 5.0}
+  position_p: {xy: 1.0, z: 1.5} # m/s per m
+  d_filter_hz: 40.0             # low-pass on PID derivative terms
+  estimator:
+    attitude_kp: 0.5            # accel tilt correction gain, rad/s per rad
+    attitude_ki: 0.1            # gyro bias learning gain (bias time constant = kp/ki)
+    heading_kp: 0.5             # magnetometer heading correction gain
+    accel_gate: 1.5             # m/s^2: skip tilt correction when |accel| is this far from g
+    accel_process_noise: 0.5    # m/s^2, Kalman process noise on acceleration
+    accel_bias_process_noise: 0.01
+    baro_noise: 0.1             # m, assumed measurement noise
+    gps_position_noise: 0.2     # m
+    gps_velocity_noise: 0.05    # m/s
+
 sim:
   physics_hz: 1000              # rigid-body integration rate
   firmware_hz: 500              # flight-controller loop rate (must divide physics_hz)

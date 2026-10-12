@@ -18,8 +18,9 @@ class RecordingSource:
         self.ticks: list[float] = []
         self.resets = 0
 
-    def tick(self, t: float, dt: float) -> np.ndarray:
+    def tick(self, t: float, dt: float, sensors) -> np.ndarray:
         assert dt == pytest.approx(CONTROL_DT)
+        assert sensors.t == pytest.approx(t)
         self.ticks.append(t)
         return self.command
 

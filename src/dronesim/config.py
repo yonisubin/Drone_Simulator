@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+import typing
+from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 
 import yaml
@@ -99,13 +100,113 @@ class SimConfig:
 
 
 @dataclass(frozen=True)
+class SensorConfig:
+    seed: int
+    gyro_noise: float
+    gyro_bias: float
+    accel_noise: float
+    accel_bias: float
+    baro_rate_hz: float
+    baro_noise: float
+    mag_rate_hz: float
+    mag_noise: float
+    gps_rate_hz: float
+    gps_position_noise: float
+    gps_velocity_noise: float
+
+
+@dataclass(frozen=True)
+class PidGains:
+    kp: float
+    ki: float
+    kd: float
+    i_limit: float
+
+
+@dataclass(frozen=True)
+class RatePidConfig:
+    roll: PidGains
+    pitch: PidGains
+    yaw: PidGains
+
+
+@dataclass(frozen=True)
+class AxisPairPid:
+    xy: PidGains
+    z: PidGains
+
+
+@dataclass(frozen=True)
+class AxisPairGain:
+    xy: float
+    z: float
+
+
+@dataclass(frozen=True)
+class LimitsConfig:
+    max_tilt_deg: float
+    max_rate_deg: float
+    max_yaw_rate_deg: float
+    max_speed: float
+    max_climb_rate: float
+    max_descent_rate: float
+    max_accel: float
+
+
+@dataclass(frozen=True)
+class EstimatorConfig:
+    attitude_kp: float
+    attitude_ki: float
+    heading_kp: float
+    accel_gate: float
+    accel_process_noise: float
+    accel_bias_process_noise: float
+    baro_noise: float
+    gps_position_noise: float
+    gps_velocity_noise: float
+
+
+@dataclass(frozen=True)
+class FirmwareConfig:
+    idle_command: float
+    limits: LimitsConfig
+    rate_pid: RatePidConfig
+    angle_p: tuple[float, float, float]
+    velocity_pid: AxisPairPid
+    position_p: AxisPairGain
+    d_filter_hz: float
+    estimator: EstimatorConfig
+
+
+@dataclass(frozen=True)
 class DroneConfig:
     frame: FrameConfig
     motor: MotorConfig
     aero: AeroConfig
     ground: GroundConfig
     environment: EnvironmentConfig
+    sensors: SensorConfig
+    firmware: FirmwareConfig
     sim: SimConfig
+
+
+def _build(cls, data):
+    """Recursively build a (frozen) dataclass from a YAML dict, casting leaves to the annotated type."""
+    hints = typing.get_type_hints(cls)
+    missing = {f.name for f in fields(cls)} - set(data)
+    unknown = set(data) - {f.name for f in fields(cls)}
+    if missing or unknown:
+        raise ValueError(f"{cls.__name__}: missing {sorted(missing)}, unknown {sorted(unknown)}")
+    kwargs = {}
+    for f in fields(cls):
+        t, v = hints[f.name], data[f.name]
+        if is_dataclass(t):
+            kwargs[f.name] = _build(t, v)
+        elif typing.get_origin(t) is tuple:
+            kwargs[f.name] = tuple(float(x) for x in v)
+        else:
+            kwargs[f.name] = t(v)
+    return cls(**kwargs)
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
@@ -145,6 +246,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
                 seed=int(wind["seed"]),
             ),
         ),
+        sensors=_build(SensorConfig, raw["sensors"]),
+        firmware=_build(FirmwareConfig, raw["firmware"]),
         sim=SimConfig(
             physics_hz=int(raw["sim"]["physics_hz"]),
             firmware_hz=int(raw["sim"]["firmware_hz"]),

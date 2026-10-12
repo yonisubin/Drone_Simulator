@@ -12,7 +12,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 from dronesim.config import DEFAULT_CONFIG_PATH, DroneConfig, load_config  # noqa: E402
-from dronesim.control.keyboard import RawKeyboardControl  # noqa: E402
+from dronesim.control.manual import MODES, ManualPilot  # noqa: E402
+from dronesim.firmware.flight_controller import FlightController  # noqa: E402
+from dronesim.firmware.params import firmware_params  # noqa: E402
 from dronesim.physics.rigid_body import RigidBodyState  # noqa: E402
 from dronesim.physics.world import PhysicsWorld  # noqa: E402
 from dronesim.sim import Simulation, TimedCommandSequence  # noqa: E402
@@ -31,6 +33,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="demo: free fall then hover (open loop); manual: keyboard control; "
                         "mission: run a scripted maneuver")
     p.add_argument("--mission", type=Path, help="mission YAML file (required for --mode mission)")
+    p.add_argument("--flight-mode", choices=[m.lower() for m in MODES], default="raw",
+                   help="starting flight mode for --mode manual (press M to cycle in flight)")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="drone config YAML")
     p.add_argument("--headless", action="store_true",
                    help="run without graphics, faster than real time (missions only)")
@@ -79,14 +83,14 @@ def demo_simulation(cfg: DroneConfig) -> Simulation:
     return Simulation(cfg, timeline, start)
 
 
-def manual_simulation(cfg: DroneConfig) -> tuple[Simulation, RawKeyboardControl]:
-    """Drone sitting on the ground at the origin, disarmed, flown by raw motor keys."""
+def manual_simulation(cfg: DroneConfig, flight_mode: str = "raw") -> tuple[Simulation, ManualPilot]:
+    """Drone sitting on the ground at the origin, disarmed, flown from the keyboard."""
     labels = [slot.position_label for slot in cfg.motor.layout]
-    keyboard = RawKeyboardControl(labels)
-    sim = Simulation(cfg, keyboard, RigidBodyState())
-    # The H preset is a pilot convenience (like a remembered hover throttle), not firmware.
-    keyboard.hover_command = sim.world.hover_command
-    return sim, keyboard
+    pilot = ManualPilot(FlightController(firmware_params(cfg)), labels, mode=flight_mode.upper())
+    sim = Simulation(cfg, pilot, RigidBodyState())
+    # The RAW-mode H preset is a pilot convenience (like a remembered hover throttle), not firmware.
+    pilot.raw.hover_command = sim.world.hover_command
+    return sim, pilot
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -102,11 +106,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "manual":
         from dronesim.viz.app import run_viewer
-        sim, keyboard = manual_simulation(cfg)
-        run_viewer(sim, keyboard, **viewer_opts)
+        sim, pilot = manual_simulation(cfg, args.flight_mode)
+        run_viewer(sim, pilot, **viewer_opts)
         return 0
 
-    print(f"--mode {args.mode} is not implemented yet (see docs/PLAN.md stages 6-7).")
+    print(f"--mode {args.mode} is not implemented yet (see docs/PLAN.md stage 7).")
     return 1
 
 
