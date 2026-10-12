@@ -1,0 +1,21 @@
+# Lawn-mower survey over a 20 x 12 m field in strong, gusty crosswind, at a 1500 m high site
+# (thinner air: ~14 % less thrust per RPM, so higher throttle to hover).
+name: windy_survey
+environment:
+  wind: [0, -6, 0]     # 6 m/s blowing south
+  gusts: 1.5
+  altitude: 1500
+steps:
+  - arm
+  - takeoff: {altitude: 8}
+  - goto: {position: [0, 0, 8], speed: 4}
+  - goto: {position: [20, 0, 8], speed: 4}
+  - goto: {position: [20, 4, 8], speed: 4}
+  - goto: {position: [0, 4, 8], speed: 4}
+  - goto: {position: [0, 8, 8], speed: 4}
+  - goto: {position: [20, 8, 8], speed: 4}
+  - goto: {position: [20, 12, 8], speed: 4}
+  - goto: {position: [0, 12, 8], speed: 4}
+  - goto: {position: [0, 0, 4], speed: 4}
+  - land
+  - disarm

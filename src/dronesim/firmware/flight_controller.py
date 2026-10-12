@@ -7,9 +7,12 @@
                                                                        mixer --> 4 motor commands
 
 The pilot (keyboard or mission) provides a `Setpoint`, choosing per channel what it commands:
-- horizontal: "attitude" (roll/pitch angles), "velocity" (m/s, world) or "position" (m)
-- vertical:   "climb_rate" (m/s) or "altitude" (m above home)
-- heading:    "yaw_rate" (rad/s) or "yaw" (rad)
+- horizontal: "attitude" (roll/pitch angles), "velocity" (m/s, world), "position" (m, with
+              optional velocity feed-forward for moving targets) or "rates" (body rates in
+              rad/s, acro - attitude is not held; used for flips)
+- vertical:   "climb_rate" (m/s), "altitude" (m above home) or "thrust" (collective as a
+              fraction of hover thrust, open loop)
+- heading:    "yaw_rate" (rad/s) or "yaw" (rad); ignored in "rates" mode
 Rate-type commands move an internal *hold* target, so releasing the sticks holds the current
 altitude / position / heading.
 
@@ -40,6 +43,7 @@ TAKEOFF_CLIMB_RATE = 0.2     # m/s of commanded climb that counts as "take off"
 TAKEOFF_ALTITUDE_MARGIN = 0.3  # m above current estimate for altitude setpoints
 HOLD_LEASH = 2.0             # m, max distance hold targets may run ahead of the estimate
 LAND_DETECT_TIME = 0.5       # s of "can't descend further" before declaring landed
+ACRO_MAX_RATE_DEG = 1000.0   # deg/s, body-rate limit in "rates" mode (flips)
 
 
 @dataclass
@@ -49,10 +53,14 @@ class Setpoint:
     pitch: float = 0.0
     velocity_xy: np.ndarray = field(default_factory=lambda: np.zeros(2))
     position_xy: np.ndarray = field(default_factory=lambda: np.zeros(2))
+    feedforward_xy: np.ndarray = field(default_factory=lambda: np.zeros(2))  # position mode, m/s
+    accel_feedforward_xy: np.ndarray = field(default_factory=lambda: np.zeros(2))  # position mode, m/s^2
     max_speed: float | None = None
+    body_rates: np.ndarray = field(default_factory=lambda: np.zeros(3))      # rates mode, rad/s
     vertical: str = "climb_rate"
     climb_rate: float = 0.0
     altitude: float = 0.0
+    thrust: float = 1.0                                                      # x hover thrust
     heading: str = "yaw_rate"
     yaw_rate: float = 0.0
     yaw: float = 0.0
@@ -72,6 +80,7 @@ class FlightController:
                          Pid(fw.velocity_pid.z, dfh, af.gravity)]
         self.max_tilt = np.radians(lim.max_tilt_deg)
         self.max_rate = np.radians([lim.max_rate_deg, lim.max_rate_deg, lim.max_yaw_rate_deg])
+        self.max_acro_rate = np.radians(ACRO_MAX_RATE_DEG)
         self.angle_p = np.array(fw.angle_p)
         self.reset()
 
@@ -150,9 +159,24 @@ class FlightController:
             self.landed = False
             self._land_timer = 0.0
 
-        az = self._vertical(sp, est, dt)
-        q_sp, collective = self._thrust_and_attitude(sp, est, az, dt)
-        rate_sp = self._attitude_to_rates(sp, est, q_sp)
+        if sp.vertical == "thrust":
+            if sp.horizontal in ("velocity", "position"):
+                raise ValueError("vertical 'thrust' only combines with 'attitude' or 'rates'")
+            self.hold_z = float(est.position[2])
+            self.vel_pids[2].reset()
+            az = 0.0
+        else:
+            az = self._vertical(sp, est, dt)
+        if sp.horizontal == "rates":
+            self.hold_xy, self.hold_yaw = est.position[:2].copy(), est.euler[2]
+            q_sp = est.quat
+            collective = self._open_loop_collective(sp, az)
+            rate_sp = np.clip(np.asarray(sp.body_rates, dtype=float), -self.max_acro_rate, self.max_acro_rate)
+        else:
+            q_sp, collective = self._thrust_and_attitude(sp, est, az, dt)
+            if sp.vertical == "thrust":
+                collective = self._open_loop_collective(sp, az)
+            rate_sp = self._attitude_to_rates(sp, est, q_sp)
         torque = self._rates_to_torque(est, rate_sp, dt)
 
         self.collective, self.attitude_setpoint, self.rate_setpoint = collective, q_sp, rate_sp
@@ -161,6 +185,11 @@ class FlightController:
         return self.motor_command
 
     # --- loops -----------------------------------------------------------------------------------
+
+    def _open_loop_collective(self, sp: Setpoint, az: float) -> float:
+        if sp.vertical == "thrust":
+            return max(0.0, sp.thrust) * self.af.hover_thrust
+        return self.af.mass * (self.af.gravity + az)
 
     @staticmethod
     def _wants_takeoff(sp: Setpoint, est: Estimate) -> bool:
@@ -190,13 +219,15 @@ class FlightController:
                 self.hold_xy = xy + offset / np.linalg.norm(offset) * HOLD_LEASH
             feedforward = v
         else:
-            self.hold_xy, feedforward = np.asarray(sp.position_xy, dtype=float).copy(), np.zeros(2)
+            self.hold_xy = np.asarray(sp.position_xy, dtype=float).copy()
+            feedforward = np.asarray(sp.feedforward_xy, dtype=float)
         v_sp = self.fw.position_p.xy * (self.hold_xy - xy) + feedforward
         max_speed = min(lim.max_speed, sp.max_speed) if sp.max_speed is not None else lim.max_speed
         speed = np.linalg.norm(v_sp)
         if speed > max_speed:
             v_sp *= max_speed / speed
-        a = np.array([self.vel_pids[i].update(v_sp[i], est.velocity[i], dt) for i in range(2)])
+        a_ff = np.asarray(sp.accel_feedforward_xy, dtype=float) if sp.horizontal == "position" else np.zeros(2)
+        a = np.array([self.vel_pids[i].update(v_sp[i], est.velocity[i], dt, a_ff[i]) for i in range(2)])
         norm = np.linalg.norm(a)
         return a * (lim.max_accel / norm) if norm > lim.max_accel else a
 
@@ -249,6 +280,9 @@ class FlightController:
         return inertia * alpha + np.cross(w, inertia * w)
 
     def _detect_landing(self, sp: Setpoint, est: Estimate, dt: float) -> None:
+        if sp.vertical == "thrust" or sp.horizontal == "rates":
+            self._land_timer = 0.0  # open-loop manoeuvres can look like "stuck low" briefly
+            return
         wants_down = (self.hold_z < est.position[2] - 0.1) or (sp.vertical == "climb_rate" and sp.climb_rate < 0)
         stuck = abs(est.velocity[2]) < 0.25 and self.collective < 0.6 * self.af.hover_thrust
         self._land_timer = self._land_timer + dt if (wants_down and stuck) else 0.0

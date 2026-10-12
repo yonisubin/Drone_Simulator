@@ -9,11 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - **RAW**: each key drives one motor directly.
   - **ANGLE**: self-levelling, with altitude and heading hold.
   - **POSITION**: GPS-style hold; releasing the keys stops the drone where it is.
-- Scripted **missions** from YAML files in `missions/`, or from a Python mission API.
+- Scripted **missions** from YAML files in `missions/`, or from a Python file defining `mission(m)`.
 
 The project is built in stages, following the plan in `docs/PLAN.md`.
-- Stages 0–6 are done: physics, motors, environment, 3D viewer, RAW keyboard, and sensors + estimator + flight controller.
-- `--mode mission` is a stub until Stage 7.
+- Stages 0–7 are done: physics, motors, environment, 3D viewer, RAW keyboard, sensors + estimator + flight controller, and missions.
+- Stage 8 (telemetry plots, live tuning, polish) is next. `telemetry.py` already records CSV in headless runs.
 
 ## Commands
 
@@ -21,14 +21,17 @@ Windows. Use the venv in `.venv/`.
 
 ```bash
 python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"   # setup
-.venv/Scripts/python -m pytest                                     # all tests (~2.5 min)
+.venv/Scripts/python -m pytest                                     # all tests (~4 min)
 .venv/Scripts/python -m pytest -m "not flight"                     # skip slow closed-loop flights
 .venv/Scripts/python -m pytest tests/test_mixer.py::test_idle_floor   # one test
 .venv/Scripts/python main.py                                       # 3D demo: fall, brake, open-loop hover
 .venv/Scripts/python main.py --mode manual [--flight-mode raw|angle|position]
 .venv/Scripts/python main.py --wind 4,2,0 --gusts 1 --altitude 2500   # environment overrides (any mode)
-.venv/Scripts/python main.py --mode mission --mission missions/demo.yaml [--headless]   # (Stage 7+)
+.venv/Scripts/python main.py --mode mission --mission missions/demo.yaml            # watch it in 3D
+.venv/Scripts/python main.py --mode mission --mission missions/square.py --headless [--telemetry out.csv]
 ```
+
+A headless mission prints a step log and its outcome, and writes `telemetry_<mission>.csv` (gitignored). The exit code is 0 for complete, 1 for crashed or timeout, 2 for a mission file error.
 
 To check visuals without a human, run with `--auto-exit SECONDS --screenshot .scratch/x.png` and then open the PNG.
 - Add `--keys "1:x 4.5:+space 6.5:-space"` to script key input: `T:KEY` taps, `T:+KEY` holds, `T:-KEY` releases.
@@ -56,15 +59,24 @@ The simulation loop (`sim.py`):
 
 Command sources:
 - `FlightController` (firmware) is itself a `CommandSource`. Pilots set `fc.setpoint` (a `Setpoint`). Each channel picks its own command type:
-  - horizontal: `attitude`, `velocity` or `position`
-  - vertical: `climb_rate` or `altitude`
+  - horizontal: `attitude`, `velocity`, `position` (with optional `feedforward_xy` velocity and `accel_feedforward_xy`), or `rates` (acro body rates, used for flips)
+  - vertical: `climb_rate`, `altitude`, or `thrust` (open loop, as a multiple of hover thrust)
   - heading: `yaw_rate` or `yaw`
+- Moving targets need both feed-forwards. Without the acceleration term, a 5 m circle at 2.5 m/s drifts about 0.35 m outward.
 - Rate-type commands move internal hold targets (`hold_xy`, `hold_z`, `hold_yaw`). These are leashed to 2 m from the estimate.
 - `control/manual.py` `ManualPilot` wraps a `RawKeyboardControl` and a `FlightController`.
   - The FC's estimator runs in every mode, so mode switches work mid-flight.
   - RAW → stabilized calls `fc.engage()`.
   - Stabilized → RAW copies `fc.motor_command` into RAW so nothing jumps.
-- The viewer takes a `PilotUI` (`viz/app.py` protocol). `ManualPilot`, `RawKeyboardControl` and `PassivePilotUI` implement it.
+- `control/mission.py` `MissionRunner` (both a `CommandSource` and a `PilotUI`) flies a `Mission`, which is a list of `Step` objects.
+  - Each step has `start`, `update -> done`, `finish` and a `timeout`. On timeout the runner adds a note and moves on.
+  - Completion is judged from `fc.estimate`, never from the true state.
+  - A step can set `raw_command` to bypass the FC (`Motors`). Its `finish()` calls `fc.engage()`.
+  - Coordinates are metres from home, ENU. Headings are degrees with 0 = east, CCW positive.
+  - To add a step type, subclass `Step`, set `kind`, and add it to `STEP_TYPES`. YAML and `MissionBuilder` (the Python API) pick it up automatically.
+  - Environment precedence: config file < mission `environment:` block (`wind`, `gusts`, `altitude`) < CLI flags. The helper is `config.with_environment`.
+  - `headless.fly_mission_headless` drives a mission without graphics.
+- The viewer takes a `PilotUI` (`viz/app.py` protocol). `ManualPilot`, `MissionRunner`, `RawKeyboardControl` and `PassivePilotUI` implement it.
   - Keyboard pilots poll held keys every frame (`set_held`) because Ursina mangles modifier events.
   - Keep `control/` free of Ursina imports so it stays unit-testable.
 

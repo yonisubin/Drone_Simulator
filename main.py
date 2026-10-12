@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from dronesim.config import DEFAULT_CONFIG_PATH, DroneConfig, load_config  # noqa: E402
+from dronesim.config import DEFAULT_CONFIG_PATH, DroneConfig, load_config, with_environment  # noqa: E402
+from dronesim.control.mission import MissionError, MissionRunner, load_mission  # noqa: E402
 from dronesim.control.manual import MODES, ManualPilot  # noqa: E402
 from dronesim.firmware.flight_controller import FlightController  # noqa: E402
 from dronesim.firmware.params import firmware_params  # noqa: E402
@@ -32,7 +32,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--mode", choices=["demo", "manual", "mission"], default="demo",
                    help="demo: free fall then hover (open loop); manual: keyboard control; "
                         "mission: run a scripted maneuver")
-    p.add_argument("--mission", type=Path, help="mission YAML file (required for --mode mission)")
+    p.add_argument("--mission", type=Path,
+                   help="mission file, .yaml or .py (required for --mode mission)")
+    p.add_argument("--telemetry", type=Path,
+                   help="flight-data CSV path for --headless runs (default telemetry_<mission>.csv)")
     p.add_argument("--flight-mode", choices=[m.lower() for m in MODES], default="raw",
                    help="starting flight mode for --mode manual (press M to cycle in flight)")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="drone config YAML")
@@ -57,18 +60,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--screenshot requires --auto-exit")
     if args.headless and args.keys:
         p.error("--keys needs the viewer")
+    if args.telemetry and not args.headless:
+        p.error("--telemetry is recorded in --headless mission runs")
     return args
 
 
 def apply_overrides(cfg: DroneConfig, args: argparse.Namespace) -> DroneConfig:
-    env, wind = cfg.environment, cfg.environment.wind
-    if args.wind is not None:
-        wind = replace(wind, steady=args.wind)
-    if args.gusts is not None:
-        wind = replace(wind, gust_intensity=args.gusts)
-    if args.altitude is not None:
-        env = replace(env, ground_altitude=args.altitude)
-    return replace(cfg, environment=replace(env, wind=wind))
+    return with_environment(cfg, wind=args.wind, gusts=args.gusts, altitude=args.altitude)
 
 
 def demo_simulation(cfg: DroneConfig) -> Simulation:
@@ -110,8 +108,46 @@ def main(argv: list[str] | None = None) -> int:
         run_viewer(sim, pilot, **viewer_opts)
         return 0
 
-    print(f"--mode {args.mode} is not implemented yet (see docs/PLAN.md stage 7).")
-    return 1
+    return run_mission(args)
+
+
+def mission_simulation(cfg: DroneConfig, mission) -> tuple[Simulation, MissionRunner]:
+    """Drone on the ground at the origin; the mission arms and flies it."""
+    runner = MissionRunner(FlightController(firmware_params(cfg)), mission)
+    return Simulation(cfg, runner, RigidBodyState()), runner
+
+
+def run_mission(args: argparse.Namespace) -> int:
+    from dronesim.headless import fly_mission_headless
+    from dronesim.telemetry import TelemetryRecorder
+
+    try:
+        mission = load_mission(args.mission)
+    except (MissionError, OSError, SyntaxError) as e:
+        print(f"error loading mission {args.mission}: {e}")
+        return 2
+    # Precedence: config file < mission's environment block < command-line flags.
+    cfg = with_environment(load_config(args.config), **mission.environment)
+    cfg = apply_overrides(cfg, args)
+    sim, runner = mission_simulation(cfg, mission)
+
+    if not args.headless:
+        from dronesim.viz.app import run_viewer
+        run_viewer(sim, runner, auto_exit=args.auto_exit, screenshot=args.screenshot, key_script=args.keys)
+        return 0
+
+    recorder = TelemetryRecorder(sim, runner.fc, lambda: runner.current.kind if runner.current else "end")
+    print(f"mission '{mission.name}': {len(mission.steps)} steps")
+    result = fly_mission_headless(sim, runner, recorder, progress=print)
+    for note in runner.notes:
+        print("  note:", note)
+    path = recorder.write_csv(args.telemetry or Path(f"telemetry_{Path(args.mission).stem}.csv"))
+    pos = sim.world.drone.state.position
+    print(f"{result.outcome.upper()} after {result.sim_time:.1f} s sim "
+          f"({result.wall_time:.1f} s wall, {result.sim_time / max(result.wall_time, 1e-9):.1f}x real time); "
+          f"final position ({pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}) m")
+    print(f"telemetry: {path} ({len(recorder.rows)} rows)")
+    return 0 if result.outcome == "complete" else 1
 
 
 if __name__ == "__main__":

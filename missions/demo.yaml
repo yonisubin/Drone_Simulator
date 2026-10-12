@@ -1,0 +1,19 @@
+# Tour of every step type. Coordinates: metres from home, x = east, y = north, z = up.
+# Headings: degrees, 0 = east, 90 = north (counter-clockwise positive).
+name: demo
+environment:
+  wind: [3, 0, 0]      # m/s east-going wind at 10 m
+  gusts: 1.0           # m/s turbulence
+steps:
+  - arm                                   # waits for GPS home before continuing
+  - takeoff: {altitude: 5}
+  - hover: {duration: 3}
+  - goto: {position: [10, 0, 5], speed: 2}
+  - yaw: {heading: 90}
+  - circle: {center: [0, 0, 6], radius: 5, laps: 1, speed: 2.5}
+  - flip: {axis: roll}                    # open-loop acro flip, then the FC recovers
+  - hover: {duration: 2}
+  - motors: {cmd: [0.6, 0.6, 0.5, 0.5], duration: 0.5}   # raw MCU-style override (yaws + sinks)
+  - goto: {position: [0, 0, 3], speed: 3}
+  - land
+  - disarm

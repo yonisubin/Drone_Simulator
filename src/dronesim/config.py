@@ -254,3 +254,20 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
             gravity=float(raw["sim"]["gravity"]),
         ),
     )
+
+
+def with_environment(cfg: DroneConfig, wind=None, gusts: float | None = None,
+                     altitude: float | None = None) -> DroneConfig:
+    """Copy of cfg with steady wind [e, n, u] (m/s), gust intensity (m/s) and/or ground altitude (m)."""
+    from dataclasses import replace
+
+    env, w = cfg.environment, cfg.environment.wind
+    if wind is not None:
+        if len(wind) != 3:
+            raise ValueError("wind must be [east, north, up] in m/s")
+        w = replace(w, steady=tuple(float(v) for v in wind))
+    if gusts is not None:
+        w = replace(w, gust_intensity=float(gusts))
+    if altitude is not None:
+        env = replace(env, ground_altitude=float(altitude))
+    return replace(cfg, environment=replace(env, wind=w))
