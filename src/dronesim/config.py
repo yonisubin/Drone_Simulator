@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +26,14 @@ class MotorSlot:
     def __post_init__(self) -> None:
         if self.spin not in ("cw", "ccw"):
             raise ValueError(f"motor spin must be 'cw' or 'ccw', got {self.spin!r}")
+
+    @property
+    def position_label(self) -> str:
+        """'FR', 'RL', ... from the arm angle (FLU body frame: +x front, +y left)."""
+        rad = math.radians(self.angle_deg)
+        fore_aft = "F" if math.cos(rad) > 1e-9 else "R" if math.cos(rad) < -1e-9 else ""
+        side = "L" if math.sin(rad) > 1e-9 else "R" if math.sin(rad) < -1e-9 else ""
+        return fore_aft + side
 
 
 @dataclass(frozen=True)

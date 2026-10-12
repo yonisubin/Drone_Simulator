@@ -55,6 +55,7 @@ class Hud:
                               position=(0.5 * camera.aspect_ratio - 0.27, -0.42))
         self.sim = sim
         self.mode_name = ""
+        self.extra_lines: list[str] = []
         self.help_text = ""
 
     def sync(self, camera_mode: str) -> None:
@@ -67,6 +68,7 @@ class Hud:
         lines = [
             f"t       {sim.time:7.2f} s   x{sim.time_scale:g}{'  PAUSED' if sim.paused else ''}",
             f"mode    {self.mode_name}",
+            *self.extra_lines,
             "",
             f"height  {h:7.2f} m AGL",
             f"alt     {world.env.altitude(h):7.1f} m ASL",

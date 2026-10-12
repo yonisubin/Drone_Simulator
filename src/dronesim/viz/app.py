@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 from panda3d.core import Filename, Point3, Vec3
@@ -35,6 +36,72 @@ GROUND_SIZE = 500.0         # m
 POLE_POSITION = (3.0, 4.0)  # m, ENU
 
 BASE_HELP = "C camera | right-drag orbit | scroll zoom | P pause | +/- speed | Backspace reset | Esc quit"
+
+
+class PilotUI(Protocol):
+    """What the viewer needs from whatever is flying the drone (keyboard, mission, demo)."""
+
+    mode_name: str
+
+    def help_text(self) -> str: ...
+    def info_lines(self) -> list[str]: ...
+    def on_key(self, key: str) -> None: ...
+    def watched_keys(self) -> set[str]: ...
+    def set_held(self, keys: Iterable[str]) -> None: ...
+
+
+class PassivePilotUI:
+    """For non-interactive runs (demo, missions): just a label."""
+
+    def __init__(self, mode_name: str) -> None:
+        self.mode_name = mode_name
+
+    def help_text(self) -> str:
+        return ""
+
+    def info_lines(self) -> list[str]:
+        return []
+
+    def on_key(self, key: str) -> None:
+        pass
+
+    def watched_keys(self) -> set[str]:
+        return set()
+
+    def set_held(self, keys: Iterable[str]) -> None:
+        pass
+
+
+class KeyScript:
+    """Scripted key input for unattended runs, e.g. "0.5:x 1:+space 1.5:-space 2:h".
+
+    Each token is TIME:KEY (tap), TIME:+KEY (start holding) or TIME:-KEY (release), with TIME
+    in seconds of real (wall-clock) time since start.
+    """
+
+    def __init__(self, spec: str) -> None:
+        self.events: list[tuple[float, str, str]] = []
+        for token in spec.split():
+            t, key = token.split(":", 1)
+            action = "tap"
+            if key[0] in "+-" and len(key) > 1:
+                action, key = ("hold" if key[0] == "+" else "release"), key[1:]
+            self.events.append((float(t), action, key))
+        self.events.sort(key=lambda e: e[0])
+        self.held: set[str] = set()
+
+    def due(self, now: float) -> list[str]:
+        """Apply holds/releases up to `now`; return keys to tap."""
+        taps = []
+        while self.events and self.events[0][0] <= now:
+            _, action, key = self.events.pop(0)
+            if action == "tap":
+                taps.append(key)
+            elif action == "hold":
+                self.held.add(key)
+            else:
+                self.held.discard(key)
+        return taps
 
 
 class CameraRig:
@@ -91,9 +158,8 @@ class LineEntity(Entity):
 class DroneViewer(Entity):
     """Per-frame driver: advances the sim, then syncs all visuals to the new state."""
 
-    def __init__(self, sim: Simulation, mode_name: str, help_text: str = "",
-                 on_key: Callable[[str], None] | None = None,
-                 auto_exit: float | None = None, screenshot: Path | None = None) -> None:
+    def __init__(self, sim: Simulation, pilot: PilotUI, auto_exit: float | None = None,
+                 screenshot: Path | None = None, key_script: KeyScript | None = None) -> None:
         super().__init__()
         self.sim = sim
         cfg = sim.cfg
@@ -117,12 +183,12 @@ class DroneViewer(Entity):
         self._next_trail_time = 0.0
 
         self.camera_rig = CameraRig()
-        self.hud = Hud(sim, [f"M{i + 1}" for i in range(sim.world.drone.motors.count)])
-        self.hud.mode_name = mode_name
-        self.hud.help_text = (help_text + "\n" if help_text else "") + BASE_HELP
-        self.on_key = on_key
+        labels = [f"M{i + 1}\n{slot.position_label}" for i, slot in enumerate(cfg.motor.layout)]
+        self.hud = Hud(sim, labels)
+        self.pilot = pilot
         self.auto_exit = auto_exit
         self.screenshot = screenshot
+        self.key_script = key_script
         self.real_time = 0.0
 
     def reset(self) -> None:
@@ -147,12 +213,21 @@ class DroneViewer(Entity):
             self.camera_rig.zoom(0.9)
         elif key == "scroll down":
             self.camera_rig.zoom(1.1)
-        if self.on_key is not None:
-            self.on_key(key)
+        self.pilot.on_key(key)
+
+    def _poll_keys(self) -> None:
+        scripted: set[str] = set()
+        if self.key_script is not None:
+            for key in self.key_script.due(self.real_time):
+                self.input(key)
+            scripted = self.key_script.held
+        watched = self.pilot.watched_keys()
+        self.pilot.set_held({k for k in watched if held_keys[k]} | (scripted & watched))
 
     def update(self) -> None:
         dt = time.dt
         self.real_time += dt
+        self._poll_keys()
         sim_dt_before = self.sim.time
         self.sim.advance(dt)
         sim_dt = self.sim.time - sim_dt_before
@@ -172,6 +247,10 @@ class DroneViewer(Entity):
 
         _, _, yaw = quat_to_euler(s.quat)
         self.camera_rig.update(s.position, yaw, dt)
+        self.hud.mode_name = self.pilot.mode_name
+        self.hud.extra_lines = self.pilot.info_lines()
+        help_text = self.pilot.help_text()
+        self.hud.help_text = (help_text + "\n" if help_text else "") + BASE_HELP
         self.hud.sync(self.camera_rig.mode)
 
         if self.auto_exit is not None and self.real_time >= self.auto_exit:
@@ -181,11 +260,10 @@ class DroneViewer(Entity):
             application.quit()
 
 
-def run_viewer(sim: Simulation, mode_name: str, help_text: str = "",
-               on_key: Callable[[str], None] | None = None,
-               auto_exit: float | None = None, screenshot: Path | None = None) -> None:
+def run_viewer(sim: Simulation, pilot: PilotUI, auto_exit: float | None = None,
+               screenshot: Path | None = None, key_script: str | None = None) -> None:
     app = Ursina(title="Drone Sim", development_mode=False, size=(1280, 720))
     window.color = color.rgb32(150, 190, 230)
     camera.fov = 70
-    DroneViewer(sim, mode_name, help_text, on_key, auto_exit, screenshot)
+    DroneViewer(sim, pilot, auto_exit, screenshot, KeyScript(key_script) if key_script else None)
     app.run()

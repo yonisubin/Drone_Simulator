@@ -40,6 +40,8 @@ class DronePhysics:
         force_world:       external world-frame force such as drag, N
         torque_body_extra: external body-frame torque such as aerodynamic damping, N*m
         """
+        if self.body.crashed:
+            motor_command = np.zeros(self.motors.count)  # prop strike: rotors stop on impact
         self.motors.step(dt, motor_command)
         force, torque = self.motors.wrench(density_ratio)
         if torque_body_extra is not None:

@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 from dronesim.config import DEFAULT_CONFIG_PATH, DroneConfig, load_config  # noqa: E402
+from dronesim.control.keyboard import RawKeyboardControl  # noqa: E402
 from dronesim.physics.rigid_body import RigidBodyState  # noqa: E402
 from dronesim.physics.world import PhysicsWorld  # noqa: E402
 from dronesim.sim import Simulation, TimedCommandSequence  # noqa: E402
@@ -40,6 +41,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     dev = p.add_argument_group("development")
     dev.add_argument("--auto-exit", type=float, metavar="S", help="close the window after S seconds")
     dev.add_argument("--screenshot", type=Path, help="save a screenshot on auto-exit")
+    dev.add_argument("--keys", metavar="SCRIPT",
+                     help='scripted key input, e.g. "0.5:x 1:h 1.2:+space 1.5:-space" '
+                          "(TIME:KEY tap, TIME:+KEY hold, TIME:-KEY release; wall-clock seconds)")
     args = p.parse_args(argv)
     if args.mode == "mission" and args.mission is None:
         p.error("--mode mission requires --mission")
@@ -47,6 +51,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--headless only applies to --mode mission")
     if args.screenshot and args.auto_exit is None:
         p.error("--screenshot requires --auto-exit")
+    if args.headless and args.keys:
+        p.error("--keys needs the viewer")
     return args
 
 
@@ -73,17 +79,34 @@ def demo_simulation(cfg: DroneConfig) -> Simulation:
     return Simulation(cfg, timeline, start)
 
 
+def manual_simulation(cfg: DroneConfig) -> tuple[Simulation, RawKeyboardControl]:
+    """Drone sitting on the ground at the origin, disarmed, flown by raw motor keys."""
+    labels = [slot.position_label for slot in cfg.motor.layout]
+    keyboard = RawKeyboardControl(labels)
+    sim = Simulation(cfg, keyboard, RigidBodyState())
+    # The H preset is a pilot convenience (like a remembered hover throttle), not firmware.
+    keyboard.hover_command = sim.world.hover_command
+    return sim, keyboard
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     cfg = apply_overrides(load_config(args.config), args)
+    viewer_opts = dict(auto_exit=args.auto_exit, screenshot=args.screenshot, key_script=args.keys)
 
     if args.mode == "demo":
-        from dronesim.viz.app import run_viewer
-        run_viewer(demo_simulation(cfg), "DEMO (open loop: fall, brake, hover)",
-                   auto_exit=args.auto_exit, screenshot=args.screenshot)
+        from dronesim.viz.app import PassivePilotUI, run_viewer
+        run_viewer(demo_simulation(cfg), PassivePilotUI("DEMO (open loop: fall, brake, hover)"),
+                   **viewer_opts)
         return 0
 
-    print(f"--mode {args.mode} is not implemented yet (see docs/PLAN.md stages 5-7).")
+    if args.mode == "manual":
+        from dronesim.viz.app import run_viewer
+        sim, keyboard = manual_simulation(cfg)
+        run_viewer(sim, keyboard, **viewer_opts)
+        return 0
+
+    print(f"--mode {args.mode} is not implemented yet (see docs/PLAN.md stages 6-7).")
     return 1
 
 
