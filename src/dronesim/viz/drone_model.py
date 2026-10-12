@@ -12,7 +12,6 @@ from dronesim.viz.transforms import panda_matrix_rows, rot_z, to_ursina
 
 # Real props spin at ~150 rev/s; scale it down so the spin is visible on screen.
 VISUAL_SPIN_SCALE = 0.02
-PROP_RADIUS = 0.11  # m, a 9" prop
 
 CCW_COLOR = color.rgb32(255, 150, 40)  # orange
 CW_COLOR = color.rgb32(40, 200, 255)   # cyan
@@ -40,6 +39,7 @@ class DroneModel(Entity):
         angles = np.radians([slot.angle_deg for slot in cfg.motor.layout])
         self.spin_dirs = [1.0 if slot.spin == "ccw" else -1.0 for slot in cfg.motor.layout]
         self.prop_angles = np.zeros(len(angles))
+        self.prop_radius = cfg.aero.rotor_radius
 
         body = Entity(parent=self, model="cube", color=color.dark_gray)
         set_local_transform(body, scale=(0.16, 0.10, 0.05))
@@ -59,7 +59,7 @@ class DroneModel(Entity):
             set_local_transform(motor, translation=hub + [0, 0, 0.015], scale=(0.035, 0.035, 0.03))
 
             prop_color = CCW_COLOR if self.spin_dirs[i] > 0 else CW_COLOR
-            disc = Entity(parent=self, model=disc_mesh(PROP_RADIUS), color=prop_color,
+            disc = Entity(parent=self, model=disc_mesh(self.prop_radius), color=prop_color,
                           double_sided=True)
             set_local_transform(disc, translation=hub + [0, 0, 0.034])
             disc.alpha = 0.0
@@ -67,7 +67,7 @@ class DroneModel(Entity):
 
             blade = Entity(parent=self, model="cube", color=prop_color)
             blade.hub = hub + [0, 0, 0.035]
-            set_local_transform(blade, translation=blade.hub, scale=(2 * PROP_RADIUS, 0.015, 0.004))
+            set_local_transform(blade, translation=blade.hub, scale=(2 * self.prop_radius, 0.015, 0.004))
             self.blades.append(blade)
 
     def sync(self, position, quat, motor_omega, omega_max: float, dt: float) -> None:
@@ -75,6 +75,6 @@ class DroneModel(Entity):
         for i, blade in enumerate(self.blades):
             self.prop_angles[i] += self.spin_dirs[i] * motor_omega[i] * VISUAL_SPIN_SCALE * dt
             set_local_transform(blade, rot_z(self.prop_angles[i]), blade.hub,
-                                scale=(2 * PROP_RADIUS, 0.015, 0.004))
+                                scale=(2 * self.prop_radius, 0.015, 0.004))
             # Translucent "motion blur" disc that gets more visible as the rotor speeds up.
             self.discs[i].alpha = 0.45 * min(1.0, motor_omega[i] / omega_max)

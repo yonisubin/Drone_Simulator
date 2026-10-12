@@ -51,6 +51,21 @@ class AeroConfig:
     drag_coefficient: float
     reference_area: float
     rotational_damping: float
+    ground_effect: bool
+    rotor_radius: float
+    rotor_height: float
+    ground_effect_max: float
+
+
+@dataclass(frozen=True)
+class BatteryConfig:
+    enabled: bool
+    cells: int
+    capacity_mah: float
+    cell_full_v: float
+    cell_empty_v: float
+    internal_resistance: float
+    efficiency: float
 
 
 @dataclass(frozen=True)
@@ -183,6 +198,7 @@ class DroneConfig:
     frame: FrameConfig
     motor: MotorConfig
     aero: AeroConfig
+    battery: BatteryConfig
     ground: GroundConfig
     environment: EnvironmentConfig
     sensors: SensorConfig
@@ -230,7 +246,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
             k_torque=float(motor["k_torque"]),
             layout=tuple(MotorSlot(float(m["angle_deg"]), m["spin"]) for m in motor["layout"]),
         ),
-        aero=AeroConfig(**{k: float(v) for k, v in raw["aero"].items()}),
+        aero=_build(AeroConfig, raw["aero"]),
+        battery=_build(BatteryConfig, raw["battery"]),
         ground=GroundConfig(**{k: float(v) for k, v in raw["ground"].items()}),
         environment=EnvironmentConfig(
             ground_altitude=float(env["ground_altitude"]),

@@ -25,6 +25,10 @@ class MotorArray:
         # +1 = rotor spins CCW seen from above (angular velocity along +z).
         self.spin = np.array([1.0 if slot.spin == "ccw" else -1.0 for slot in cfg.layout])
         self.count = len(cfg.layout)
+        # Fault injection: fraction of rated top speed each motor can still reach (1 = healthy,
+        # 0 = dead). Survives reset() on purpose, so a failure can be retried; clear explicitly.
+        self.health = np.ones(self.count)
+        self.speed_factor = 1.0  # supply-voltage limit (set by the battery model)
         self.reset()
 
     def reset(self, omega: np.ndarray | None = None) -> None:
@@ -34,16 +38,20 @@ class MotorArray:
     def step(self, dt: float, command) -> None:
         """Advance rotor speeds toward the commanded speeds over dt (exact first-order solution)."""
         self.command = np.clip(np.asarray(command, dtype=float), 0.0, 1.0)
-        target = self.command * self.cfg.omega_max
+        target = self.command * self.cfg.omega_max * self.health * self.speed_factor
         self.omega += (target - self.omega) * (1.0 - np.exp(-dt / self.cfg.time_constant))
 
-    def thrusts(self, density_ratio: float = 1.0) -> np.ndarray:
-        """Per-rotor thrust in N."""
-        return density_ratio * self.cfg.k_thrust * self.omega**2
+    def thrusts(self, density_ratio: float = 1.0, thrust_factor: float = 1.0) -> np.ndarray:
+        """Per-rotor thrust in N. thrust_factor: extra multiplier such as ground effect."""
+        return thrust_factor * density_ratio * self.cfg.k_thrust * self.omega**2
 
-    def wrench(self, density_ratio: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    def mechanical_power(self, density_ratio: float = 1.0) -> float:
+        """Total shaft power, W (reaction torque x speed)."""
+        return float((density_ratio * self.cfg.k_torque * self.omega**3).sum())
+
+    def wrench(self, density_ratio: float = 1.0, thrust_factor: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
         """Total (force, torque) on the airframe in the body frame."""
-        thrust = self.thrusts(density_ratio)
+        thrust = self.thrusts(density_ratio, thrust_factor)
         force = np.array([0.0, 0.0, thrust.sum()])
         # Lever-arm torque r x (0, 0, T) = (y*T, -x*T, 0).
         torque = np.array([

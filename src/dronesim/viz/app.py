@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 from collections import deque
 from collections.abc import Iterable
 from pathlib import Path
@@ -13,6 +14,7 @@ from ursina import (
     Entity,
     Mesh,
     Sky,
+    Text,
     Ursina,
     application,
     camera,
@@ -23,8 +25,10 @@ from ursina import (
     window,
 )
 
+from dronesim.control.tuning import TuningPanel, build_tuning_params
 from dronesim.math3d import quat_to_euler
 from dronesim.sim import Simulation
+from dronesim.telemetry import TelemetryRecorder
 from dronesim.viz.drone_model import DroneModel, disc_mesh, set_local_transform
 from dronesim.viz.hud import Hud
 from dronesim.viz.transforms import to_ursina
@@ -35,7 +39,9 @@ WIND_ARROW_SCALE = 0.4      # m of arrow per m/s of wind
 GROUND_SIZE = 500.0         # m
 POLE_POSITION = (3.0, 4.0)  # m, ENU
 
-BASE_HELP = "C camera | right-drag orbit | scroll zoom | P pause | +/- speed | Backspace reset | Esc quit"
+BASE_HELP = ("C camera | right-drag orbit | scroll zoom | P pause | +/- speed | Backspace reset | "
+             "F1 tuning | Esc quit")
+TUNING_HELP = "Tab next | [ ] or , . adjust | F1 hide"
 
 
 class PilotUI(Protocol):
@@ -159,7 +165,8 @@ class DroneViewer(Entity):
     """Per-frame driver: advances the sim, then syncs all visuals to the new state."""
 
     def __init__(self, sim: Simulation, pilot: PilotUI, auto_exit: float | None = None,
-                 screenshot: Path | None = None, key_script: KeyScript | None = None) -> None:
+                 screenshot: Path | None = None, key_script: KeyScript | None = None,
+                 tuning: TuningPanel | None = None, recorder: TelemetryRecorder | None = None) -> None:
         super().__init__()
         self.sim = sim
         cfg = sim.cfg
@@ -190,6 +197,10 @@ class DroneViewer(Entity):
         self.screenshot = screenshot
         self.key_script = key_script
         self.real_time = 0.0
+        self.tuning = tuning
+        self.recorder = recorder
+        self.tuning_text = Text(parent=camera.ui, position=(0.5 * camera.aspect_ratio - 0.02, 0.48),
+                                origin=(0.5, 0.5), scale=0.8, color=color.white, enabled=False)
 
     def reset(self) -> None:
         self.sim.reset()
@@ -213,7 +224,25 @@ class DroneViewer(Entity):
             self.camera_rig.zoom(0.9)
         elif key == "scroll down":
             self.camera_rig.zoom(1.1)
+        elif self.tuning is not None and self._tuning_key(key):
+            return  # consumed by the tuning panel
         self.pilot.on_key(key)
+
+    def _tuning_key(self, key: str) -> bool:
+        t = self.tuning
+        if key == "f1":
+            t.visible = not t.visible
+        elif not t.visible:
+            return False
+        elif key == "tab":
+            t.select_next()
+        elif key in ("[", ",", "comma"):
+            t.adjust(-1)
+        elif key in ("]", ".", "period"):
+            t.adjust(+1)
+        else:
+            return False
+        return True
 
     def _poll_keys(self) -> None:
         scripted: set[str] = set()
@@ -231,6 +260,14 @@ class DroneViewer(Entity):
         sim_dt_before = self.sim.time
         self.sim.advance(dt)
         sim_dt = self.sim.time - sim_dt_before
+        if self.recorder is not None:
+            self.recorder.maybe_record()
+        if self.tuning is not None:
+            self.tuning_text.enabled = self.tuning.visible
+            if self.tuning.visible:
+                text = "\n".join(["LIVE TUNING", *self.tuning.lines(), "", TUNING_HELP])
+                if text != self.tuning_text.text:  # rebuilding Ursina text is costly; only on change
+                    self.tuning_text.text = text
 
         world = self.sim.world
         s = world.drone.state
@@ -261,9 +298,28 @@ class DroneViewer(Entity):
 
 
 def run_viewer(sim: Simulation, pilot: PilotUI, auto_exit: float | None = None,
-               screenshot: Path | None = None, key_script: str | None = None) -> None:
+               screenshot: Path | None = None, key_script: str | None = None,
+               tuning: bool = True, telemetry_path: Path | None = None) -> None:
+    """Open the 3D window and run until closed.
+
+    tuning: offer the F1 live-tuning panel (wind, gusts, motor health, FC gains if the pilot
+    has a flight controller). telemetry_path: record a CSV, written when the window closes.
+    """
     app = Ursina(title="Drone Sim", development_mode=False, size=(1280, 720))
     window.color = color.rgb32(150, 190, 230)
     camera.fov = 70
-    DroneViewer(sim, pilot, auto_exit, screenshot, KeyScript(key_script) if key_script else None)
+    fc = getattr(pilot, "fc", None)
+    panel = TuningPanel(build_tuning_params(sim.world, fc)) if tuning else None
+    recorder = None
+    if telemetry_path is not None:
+        def step_name() -> str:
+            current = getattr(pilot, "current", None)
+            return current.kind if current is not None else str(getattr(pilot, "mode", ""))
+        recorder = TelemetryRecorder(sim, fc, step_name)
+
+        def save() -> None:
+            print(f"telemetry: {recorder.write_csv(telemetry_path)} ({len(recorder.rows)} rows)")
+        atexit.register(save)  # runs however the window is closed
+    DroneViewer(sim, pilot, auto_exit, screenshot, KeyScript(key_script) if key_script else None,
+                panel, recorder)
     app.run()

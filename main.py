@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -29,13 +30,16 @@ def vec3(text: str) -> tuple[float, float, float]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="3D quadcopter simulator")
-    p.add_argument("--mode", choices=["demo", "manual", "mission"], default="demo",
+    p.add_argument("--mode", choices=["demo", "manual", "mission", "replay"], default="demo",
                    help="demo: free fall then hover (open loop); manual: keyboard control; "
-                        "mission: run a scripted maneuver")
+                        "mission: run a scripted maneuver; replay: play back a telemetry CSV")
     p.add_argument("--mission", type=Path,
                    help="mission file, .yaml or .py (required for --mode mission)")
+    p.add_argument("--replay", type=Path, metavar="CSV", help="telemetry CSV to play back (--mode replay)")
     p.add_argument("--telemetry", type=Path,
-                   help="flight-data CSV path for --headless runs (default telemetry_<mission>.csv)")
+                   help="record a flight-data CSV (written when the window closes; headless "
+                        "missions default to telemetry_<mission>.csv)")
+    p.add_argument("--battery", action="store_true", help="enable the battery model (voltage sag)")
     p.add_argument("--flight-mode", choices=[m.lower() for m in MODES], default="raw",
                    help="starting flight mode for --mode manual (press M to cycle in flight)")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="drone config YAML")
@@ -60,13 +64,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--screenshot requires --auto-exit")
     if args.headless and args.keys:
         p.error("--keys needs the viewer")
-    if args.telemetry and not args.headless:
-        p.error("--telemetry is recorded in --headless mission runs")
+    if args.mode == "replay" and args.replay is None:
+        p.error("--mode replay requires --replay CSV")
+    if args.telemetry and args.mode in ("demo", "replay"):
+        p.error("--telemetry records manual and mission flights")
     return args
 
 
 def apply_overrides(cfg: DroneConfig, args: argparse.Namespace) -> DroneConfig:
-    return with_environment(cfg, wind=args.wind, gusts=args.gusts, altitude=args.altitude)
+    cfg = with_environment(cfg, wind=args.wind, gusts=args.gusts, altitude=args.altitude)
+    if getattr(args, "battery", False):
+        cfg = replace(cfg, battery=replace(cfg.battery, enabled=True))
+    return cfg
 
 
 def demo_simulation(cfg: DroneConfig) -> Simulation:
@@ -105,7 +114,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "manual":
         from dronesim.viz.app import run_viewer
         sim, pilot = manual_simulation(cfg, args.flight_mode)
-        run_viewer(sim, pilot, **viewer_opts)
+        run_viewer(sim, pilot, telemetry_path=args.telemetry, **viewer_opts)
+        return 0
+
+    if args.mode == "replay":
+        from dronesim.replay import ReplayPilotUI, ReplaySimulation
+        from dronesim.viz.app import run_viewer
+        try:
+            sim = ReplaySimulation(cfg, args.replay)
+        except (OSError, ValueError, KeyError) as e:
+            print(f"error loading telemetry {args.replay}: {e}")
+            return 2
+        run_viewer(sim, ReplayPilotUI(sim), tuning=False, **viewer_opts)
         return 0
 
     return run_mission(args)
@@ -133,7 +153,8 @@ def run_mission(args: argparse.Namespace) -> int:
 
     if not args.headless:
         from dronesim.viz.app import run_viewer
-        run_viewer(sim, runner, auto_exit=args.auto_exit, screenshot=args.screenshot, key_script=args.keys)
+        run_viewer(sim, runner, auto_exit=args.auto_exit, screenshot=args.screenshot, key_script=args.keys,
+                   telemetry_path=args.telemetry)
         return 0
 
     recorder = TelemetryRecorder(sim, runner.fc, lambda: runner.current.kind if runner.current else "end")

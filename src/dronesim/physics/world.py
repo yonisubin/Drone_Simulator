@@ -2,7 +2,8 @@
 
 One `step(motor_command)` advances the whole physical world by one physics tick (cfg.sim.dt):
 gusts evolve, the drone's altitude determines air density and gravity, drag is computed from
-airspeed, and the drone (motors + rigid body) is integrated.
+airspeed, rotors gain thrust close to the ground (ground effect), and the drone (motors +
+rigid body) is integrated.
 """
 
 from __future__ import annotations
@@ -37,6 +38,16 @@ class PhysicsWorld:
         self.density_ratio = self.env.density_ratio(height)
         self.gravity = self.env.gravity(height)
         self.wind = self.env.wind.velocity(height)
+        self.ground_effect = self._ground_effect(height)
+
+    def _ground_effect(self, height: float) -> float:
+        """Cheeseman-Bennett thrust multiplier 1 / (1 - (R / 4h)^2), h = rotor height, capped."""
+        aero = self.cfg.aero
+        if not aero.ground_effect:
+            return 1.0
+        h = height + aero.rotor_height
+        ratio = (aero.rotor_radius / (4.0 * h)) ** 2 if h > 0 else 1.0
+        return aero.ground_effect_max if ratio >= 1.0 else min(aero.ground_effect_max, 1.0 / (1.0 - ratio))
 
     def step(self, motor_command) -> None:
         self.env.wind.update(self.dt)
@@ -46,7 +57,7 @@ class PhysicsWorld:
         damping = self.env.damping_torque(s.omega, self.density_ratio)
         self.drone.body.gravity = self.gravity
         self.drone.step(self.dt, motor_command, self.density_ratio,
-                        force_world=drag, torque_body_extra=damping)
+                        force_world=drag, torque_body_extra=damping, thrust_factor=self.ground_effect)
         self.time += self.dt
 
     def hover_command(self) -> float:

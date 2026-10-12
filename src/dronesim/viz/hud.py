@@ -87,6 +87,12 @@ class Hud:
             f"hover   {world.hover_command() * 100:5.1f}% cmd",
             f"camera  {camera_mode}",
         ]
+        battery = world.drone.battery
+        if battery is not None:
+            lines.insert(-1, f"battery {battery.voltage:5.2f} V {battery.charge * 100:4.0f}%  {battery.current:4.1f} A")
+        health = world.drone.motors.health
+        if (health < 1.0).any():
+            lines.insert(-1, "faults  " + " ".join(f"M{i + 1} {h * 100:.0f}%" for i, h in enumerate(health) if h < 1.0))
         self.flight.text = "\n".join(lines)
 
         body = world.drone.body

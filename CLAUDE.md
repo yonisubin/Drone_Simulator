@@ -12,8 +12,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Scripted **missions** from YAML files in `missions/`, or from a Python file defining `mission(m)`.
 
 The project is built in stages, following the plan in `docs/PLAN.md`.
-- Stages 0–7 are done: physics, motors, environment, 3D viewer, RAW keyboard, sensors + estimator + flight controller, and missions.
-- Stage 8 (telemetry plots, live tuning, polish) is next. `telemetry.py` already records CSV in headless runs.
+- All stages 0–8 are done. Stage 8 added: telemetry plots, telemetry recording from the viewer, the F1 live-tuning panel, replay, motor-failure injection, ground effect, and an optional battery model.
+- Deliberately not done: gamepad input (untestable here) and a C export of the firmware.
+- `README.md` is the user-facing guide to running the sim and its controls. Keep it in sync when adding keys or modes.
 
 ## Commands
 
@@ -21,7 +22,7 @@ Windows. Use the venv in `.venv/`.
 
 ```bash
 python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"   # setup
-.venv/Scripts/python -m pytest                                     # all tests (~4 min)
+.venv/Scripts/python -m pytest                                     # all tests (~4.5 min)
 .venv/Scripts/python -m pytest -m "not flight"                     # skip slow closed-loop flights
 .venv/Scripts/python -m pytest tests/test_mixer.py::test_idle_floor   # one test
 .venv/Scripts/python main.py                                       # 3D demo: fall, brake, open-loop hover
@@ -31,7 +32,18 @@ python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"
 .venv/Scripts/python main.py --mode mission --mission missions/square.py --headless [--telemetry out.csv]
 ```
 
-A headless mission prints a step log and its outcome, and writes `telemetry_<mission>.csv` (gitignored). The exit code is 0 for complete, 1 for crashed or timeout, 2 for a mission file error.
+```bash
+.venv/Scripts/python main.py --mode manual --telemetry flight.csv     # record from the viewer (written on close)
+.venv/Scripts/python plot_flight.py telemetry_demo.csv [--out x.png] [--show]
+.venv/Scripts/python main.py --mode replay --replay telemetry_demo.csv
+.venv/Scripts/python main.py --mode manual --flight-mode angle --battery   # battery model on
+```
+
+A headless mission prints a step log and its outcome, and writes `telemetry_<mission>.csv` (gitignored). The exit code is 0 for complete, 1 for crashed or timeout, 2 for a mission file or telemetry load error.
+
+Recording rates:
+- Headless runs sample telemetry at 50 Hz of sim time.
+- The viewer samples once per frame, which is about 30–60 Hz.
 
 To check visuals without a human, run with `--auto-exit SECONDS --screenshot .scratch/x.png` and then open the PNG.
 - Add `--keys "1:x 4.5:+space 6.5:-space"` to script key input: `T:KEY` taps, `T:+KEY` holds, `T:-KEY` releases.
@@ -76,7 +88,19 @@ Command sources:
   - To add a step type, subclass `Step`, set `kind`, and add it to `STEP_TYPES`. YAML and `MissionBuilder` (the Python API) pick it up automatically.
   - Environment precedence: config file < mission `environment:` block (`wind`, `gusts`, `altitude`) < CLI flags. The helper is `config.with_environment`.
   - `headless.fly_mission_headless` drives a mission without graphics.
-- The viewer takes a `PilotUI` (`viz/app.py` protocol). `ManualPilot`, `MissionRunner`, `RawKeyboardControl` and `PassivePilotUI` implement it.
+- The viewer takes a `PilotUI` (`viz/app.py` protocol). `ManualPilot`, `MissionRunner`, `RawKeyboardControl`, `PassivePilotUI` and `replay.ReplayPilotUI` implement it.
+- `run_viewer(..., tuning=True, telemetry_path=None)`:
+  - The F1 panel comes from `control/tuning.py` (`build_tuning_params`). It mutates the live objects directly: `world.env.wind`, `motors.health`, and the FC's PID gains through `dataclasses.replace` on the frozen `PidGains`.
+  - To add a tunable, add a `Param` there. Keep that module free of Ursina imports.
+  - Viewer recording uses `atexit`, so the CSV is written however the window closes.
+- `replay.ReplaySimulation` subclasses `Simulation`. Its `step()` writes recorded states into the world instead of integrating, and attitude is interpolated as quaternions (Euler interpolation glitches through ±180° during flips).
+- Telemetry CSV schema: `telemetry.COLUMNS`. `load_telemetry()` is the reader; it has no matplotlib dependency. `plotting.py` does the plotting.
+  - Plot styling: palette slots in fixed order; solid = truth, dashed = estimate, dotted = setpoint; one unit per panel.
+- Physics extras:
+  - `motors.health` (0..1 per motor) is fault injection. It survives `reset()` on purpose.
+  - Ground effect (`aero.ground_effect`) is on by default and capped at 1.25× thrust. `world.hover_command()` stays the free-air value.
+  - `physics/battery.py` is off by default (`battery.enabled` or `--battery`). It sets `motors.speed_factor` from the sagging pack voltage.
+- The rate-PID roll/pitch `i_limit` (40 rad/s²) is sized so the integrator can trim out a motor that is 20% weak. At 20, ANGLE mode kept a standing 3.5° tilt. A regression test covers this.
   - Keyboard pilots poll held keys every frame (`set_held`) because Ursina mangles modifier events.
   - Keep `control/` free of Ursina imports so it stays unit-testable.
 
@@ -125,4 +149,4 @@ Estimator (`firmware/estimator.py`):
   - Ursina's `camera.fov` is horizontal.
 - Every physics, firmware, or controller feature gets a headless pytest that checks physically meaningful behavior.
   - Closed-loop flight tests use the helpers in `tests/conftest.py` (`airborne`, `flight_sim`, `hold_position`, `sample`) and are marked `flight`.
-- When patching files with a Python heredoc script, write `"\\n"` for a literal backslash-n inside generated source. A bare `"\n"` has broken string literals here twice.
+- Use the Edit tool for any change to code that contains backslash escapes such as `"\n"`. Scripted find/replace patches (Python heredocs) have turned `"\n"` into a real line break three times here, even with doubled backslashes. After any scripted patch, `python -c "import ast; ast.parse(open(f).read())"` the file.

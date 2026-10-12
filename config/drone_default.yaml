@@ -23,6 +23,20 @@ aero:
   drag_coefficient: 1.0         # Cd
   reference_area: 0.05          # m^2, frontal area used for translational drag
   rotational_damping: 0.002     # N*m/(rad/s)
+  ground_effect: true           # extra rotor thrust close to the ground (Cheeseman-Bennett)
+  rotor_radius: 0.11            # m (9" props)
+  rotor_height: 0.035           # m, rotor plane above the centre of mass
+  ground_effect_max: 1.25       # cap on the thrust multiplier right at the ground
+
+# Optional LiPo battery: voltage sags as it drains and under load, limiting motor speed.
+battery:
+  enabled: false
+  cells: 4                      # series cells (4S)
+  capacity_mah: 2200
+  cell_full_v: 4.2
+  cell_empty_v: 3.3             # resting voltage at 0 % charge
+  internal_resistance: 0.025    # ohm, whole pack
+  efficiency: 0.7               # electrical -> rotor mechanical power
 
 ground:
   friction: 0.6                 # Coulomb friction coefficient for sliding on the ground
@@ -70,8 +84,8 @@ firmware:
     max_descent_rate: 2.0       # m/s
     max_accel: 4.0              # m/s^2 horizontal
   rate_pid:                     # output: angular acceleration (rad/s^2) per rad/s of rate error
-    roll:  {kp: 20.0, ki: 10.0, kd: 0.3, i_limit: 20.0}
-    pitch: {kp: 20.0, ki: 10.0, kd: 0.3, i_limit: 20.0}
+    roll:  {kp: 20.0, ki: 10.0, kd: 0.3, i_limit: 40.0}   # i_limit sized to trim out a ~20 % weak motor
+    pitch: {kp: 20.0, ki: 10.0, kd: 0.3, i_limit: 40.0}
     yaw:   {kp: 8.0,  ki: 2.0,  kd: 0.0, i_limit: 5.0}
   angle_p: [6.0, 6.0, 3.0]      # rad/s of rate setpoint per rad of attitude error (roll, pitch, yaw)
   velocity_pid:                 # output: acceleration (m/s^2) per m/s of velocity error

@@ -16,7 +16,7 @@ COLUMNS = [
     "est_x", "est_y", "est_z", "est_vx", "est_vy", "est_vz", "est_roll", "est_pitch", "est_yaw",
     "hold_x", "hold_y", "hold_z", "hold_yaw",
     "cmd1", "cmd2", "cmd3", "cmd4", "rpm1", "rpm2", "rpm3", "rpm4",
-    "wind_x", "wind_y", "wind_z", "rho", "crashed",
+    "wind_x", "wind_y", "wind_z", "rho", "crashed", "battery_v",
 ]
 
 
@@ -53,13 +53,32 @@ class TelemetryRecorder:
         else:
             row += [""] * FC_COLUMN_COUNT
         row += [*self.sim.motor_command, *world.drone.motors.rpm]
-        row += [*world.wind, world.density, int(world.drone.body.crashed)]
+        battery = world.drone.battery
+        row += [*world.wind, world.density, int(world.drone.body.crashed),
+                battery.voltage if battery is not None else ""]
         self.rows.append([round(v, 5) if isinstance(v, float) else v for v in row])
 
     def write_csv(self, path: str | Path) -> Path:
+        """Write all rows (header first). Safe to call more than once."""
         path = Path(path)
         with open(path, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(COLUMNS)
             writer.writerows(self.rows)
         return path
+
+
+def load_telemetry(path: str | Path) -> dict[str, np.ndarray]:
+    """Read a telemetry CSV into column arrays (numeric columns as float, blanks as NaN)."""
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
+        raise ValueError(f"{path}: no telemetry rows")
+    data: dict[str, np.ndarray] = {}
+    for key in rows[0]:
+        values = [r[key] for r in rows]
+        if key == "step":
+            data[key] = np.array(values, dtype=object)
+        else:
+            data[key] = np.array([float(v) if v != "" else np.nan for v in values])
+    return data
