@@ -1,0 +1,100 @@
+"""Load drone/sim parameters from YAML into typed, immutable dataclasses."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "drone_default.yaml"
+
+
+@dataclass(frozen=True)
+class FrameConfig:
+    mass: float
+    arm_length: float
+    inertia: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class MotorSlot:
+    angle_deg: float
+    spin: str  # "cw" or "ccw", viewed from above
+
+    def __post_init__(self) -> None:
+        if self.spin not in ("cw", "ccw"):
+            raise ValueError(f"motor spin must be 'cw' or 'ccw', got {self.spin!r}")
+
+
+@dataclass(frozen=True)
+class MotorConfig:
+    omega_max: float
+    time_constant: float
+    k_thrust: float
+    k_torque: float
+    layout: tuple[MotorSlot, ...]
+
+
+@dataclass(frozen=True)
+class AeroConfig:
+    drag_coefficient: float
+    reference_area: float
+    rotational_damping: float
+
+
+@dataclass(frozen=True)
+class SimConfig:
+    physics_hz: int
+    firmware_hz: int
+    gravity: float
+    start_altitude: float
+
+    def __post_init__(self) -> None:
+        if self.physics_hz % self.firmware_hz != 0:
+            raise ValueError("firmware_hz must evenly divide physics_hz")
+
+    @property
+    def dt(self) -> float:
+        return 1.0 / self.physics_hz
+
+    @property
+    def firmware_divider(self) -> int:
+        return self.physics_hz // self.firmware_hz
+
+
+@dataclass(frozen=True)
+class DroneConfig:
+    frame: FrameConfig
+    motor: MotorConfig
+    aero: AeroConfig
+    sim: SimConfig
+
+
+def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
+    with open(path, encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+
+    frame = raw["frame"]
+    motor = raw["motor"]
+    return DroneConfig(
+        frame=FrameConfig(
+            mass=float(frame["mass"]),
+            arm_length=float(frame["arm_length"]),
+            inertia=tuple(float(v) for v in frame["inertia"]),
+        ),
+        motor=MotorConfig(
+            omega_max=float(motor["omega_max"]),
+            time_constant=float(motor["time_constant"]),
+            k_thrust=float(motor["k_thrust"]),
+            k_torque=float(motor["k_torque"]),
+            layout=tuple(MotorSlot(float(m["angle_deg"]), m["spin"]) for m in motor["layout"]),
+        ),
+        aero=AeroConfig(**{k: float(v) for k, v in raw["aero"].items()}),
+        sim=SimConfig(
+            physics_hz=int(raw["sim"]["physics_hz"]),
+            firmware_hz=int(raw["sim"]["firmware_hz"]),
+            gravity=float(raw["sim"]["gravity"]),
+            start_altitude=float(raw["sim"]["start_altitude"]),
+        ),
+    )

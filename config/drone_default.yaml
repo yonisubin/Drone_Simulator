@@ -1,0 +1,31 @@
+# Default quadcopter: ~1 kg, 450 mm X-frame.
+# Units are SI throughout (kg, m, s, rad, N). World frame is ENU with z up.
+
+frame:
+  mass: 1.0                     # kg
+  arm_length: 0.225             # m, center to motor axis
+  inertia: [0.0082, 0.0082, 0.0149]   # kg*m^2, diagonal (Ixx, Iyy, Izz) in body frame
+
+motor:
+  omega_max: 1000.0             # rad/s at command 1.0 (~9550 RPM)
+  time_constant: 0.03           # s, first-order spin-up/down lag
+  k_thrust: 4.9e-6              # N/(rad/s)^2 at sea-level density -> ~2:1 thrust/weight
+  k_torque: 7.8e-8              # N*m/(rad/s)^2, rotor reaction torque
+  # X layout, viewed from above. Motor index -> position & spin.
+  # 1 = front-right (CCW), 2 = rear-left (CCW), 3 = front-left (CW), 4 = rear-right (CW)
+  layout:
+    - {angle_deg: -45, spin: ccw}
+    - {angle_deg: 135, spin: ccw}
+    - {angle_deg: 45,  spin: cw}
+    - {angle_deg: -135, spin: cw}
+
+aero:
+  drag_coefficient: 1.0         # Cd
+  reference_area: 0.05          # m^2, frontal area used for translational drag
+  rotational_damping: 0.002     # N*m/(rad/s)
+
+sim:
+  physics_hz: 1000              # rigid-body integration rate
+  firmware_hz: 500              # flight-controller loop rate (must divide physics_hz)
+  gravity: 9.81                 # m/s^2
+  start_altitude: 0.0           # m above sea level of the ground plane

@@ -1,0 +1,51 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+3D quadcopter simulator in Python. The drone is flown the way a microcontroller flies it: by commanding its 4 brushless motors (0..1, like PWM/DShot). The physics covers gravity, altitude-dependent air density, and wind. There are two ways to fly it:
+- Manual keyboard control, in **RAW** mode (per-motor commands) or **STABILIZED** mode (stick commands go through the flight controller). Toggle between them with `M`.
+- Scripted **missions** from YAML files in `missions/`, or from a Python mission API.
+
+The project is built in stages, following the plan in `docs/PLAN.md`. Stage 0 (skeleton) is done.
+
+## Commands
+
+Windows. Use the venv in `.venv/`.
+
+```bash
+python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"   # setup
+.venv/Scripts/python -m pytest                                     # all tests
+.venv/Scripts/python -m pytest tests/test_config.py::test_default_config_loads   # one test
+.venv/Scripts/python main.py --mode manual                         # interactive 3D sim
+.venv/Scripts/python main.py --mode mission --mission missions/demo.yaml [--headless]
+```
+
+## Architecture rules (must hold)
+
+The code has three layers. They mirror real hardware, so keep them strictly separate:
+
+1. **Physics** (`src/dronesim/physics/`) covers the rigid body, motors, and environment (atmosphere, wind).
+   - It never imports `viz`, so it must run headless.
+2. **Firmware** (`src/dronesim/firmware/`) covers sensors, estimator, PID, mixer, and flight controller.
+   - It reads **only** simulated sensor outputs (noisy IMU/baro), never the true physics state.
+   - It outputs 4 motor commands in [0,1].
+   - Write it as if it will be ported to C for an MCU: no rendering and no wall-clock time.
+3. **Viz** (`src/dronesim/viz/`) uses Ursina.
+   - It reads state for display only and never drives the physics timing.
+
+Supporting modules:
+- `control/` holds the input sources (keyboard, mission runner). They produce either setpoints for the firmware or raw motor commands, the latter for RAW mode and `motors:` mission steps.
+- `sim.py` owns the fixed-step loop:
+  - Physics steps at `sim.physics_hz` (1 kHz).
+  - Firmware ticks every `sim.firmware_divider` physics steps.
+  - Rendering pulls from an accumulator.
+
+## Conventions
+
+- SI units everywhere.
+- World frame is ENU with z up. Angular rates are in the body frame. Attitude is a quaternion.
+- All tunable parameters (mass, inertia, motor constants, layout, aero, rates) live in `config/drone_default.yaml`. `src/dronesim/config.py` loads them into frozen dataclasses. Don't hardcode physical constants in modules.
+- Motor numbering and spin directions are defined by `motor.layout` in the config (X-frame). The mixer and the physics must both derive geometry from it.
+- Every physics, firmware, or controller feature gets a headless pytest that checks physically meaningful behavior, for example free fall matching ½gt², or hover thrust equal to weight.
