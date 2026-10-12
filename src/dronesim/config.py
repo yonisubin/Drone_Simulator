@@ -44,6 +44,14 @@ class AeroConfig:
 
 
 @dataclass(frozen=True)
+class GroundConfig:
+    friction: float
+    angular_damping: float
+    crash_speed: float
+    crash_tilt_deg: float
+
+
+@dataclass(frozen=True)
 class SimConfig:
     physics_hz: int
     firmware_hz: int
@@ -68,6 +76,7 @@ class DroneConfig:
     frame: FrameConfig
     motor: MotorConfig
     aero: AeroConfig
+    ground: GroundConfig
     sim: SimConfig
 
 
@@ -91,6 +100,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
             layout=tuple(MotorSlot(float(m["angle_deg"]), m["spin"]) for m in motor["layout"]),
         ),
         aero=AeroConfig(**{k: float(v) for k, v in raw["aero"].items()}),
+        ground=GroundConfig(**{k: float(v) for k, v in raw["ground"].items()}),
         sim=SimConfig(
             physics_hz=int(raw["sim"]["physics_hz"]),
             firmware_hz=int(raw["sim"]["firmware_hz"]),

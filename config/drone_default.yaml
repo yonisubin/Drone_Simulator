@@ -24,6 +24,12 @@ aero:
   reference_area: 0.05          # m^2, frontal area used for translational drag
   rotational_damping: 0.002     # N*m/(rad/s)
 
+ground:
+  friction: 0.6                 # Coulomb friction coefficient for sliding on the ground
+  angular_damping: 20.0         # 1/s, how fast body rates die out while touching the ground
+  crash_speed: 3.0              # m/s, vertical impact speed above which the drone is crashed
+  crash_tilt_deg: 60.0          # deg, touching the ground tilted more than this = crashed
+
 sim:
   physics_hz: 1000              # rigid-body integration rate
   firmware_hz: 500              # flight-controller loop rate (must divide physics_hz)
