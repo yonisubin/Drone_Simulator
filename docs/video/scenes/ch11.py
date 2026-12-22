@@ -41,7 +41,7 @@ class Ch(Chapter):
                 self.say(cue)
                 self.play(FadeIn(T(t, 30, YELLOW if i < 3 else INK).move_to([-1.0, -.7 - .6 * i, 0], aligned_edge=LEFT)), run_time=.35)
             self.say("something underneath")
-            self.play(FadeIn(tag("landed", BLUE, 32).move_to([5.3, -1.6, 0])), run_time=.35)
+            self.play(FadeIn(tag("landed", BLUE, 32).move_to([4.2, -2.65, 0])), run_time=.35)
 
         with self.beat("modes"):
             self.cut()
@@ -60,7 +60,7 @@ class Ch(Chapter):
                     self.say("the drone levels")
                     self.play(Rotate(q, .35, about_point=q.get_center()), run_time=.4)
                     self.say("it still drifts")
-                    self.play(q.animate(rate_func=linear).shift(RIGHT * 1.8), FadeIn(T("levels, but drifts with the wind", 22, BLUE).move_to([x, -2.75, 0])), run_time=1.6)
+                    self.play(q.animate(rate_func=linear).shift(RIGHT * 1.6), FadeIn(T("levels, but drifts with the wind", 19, BLUE).move_to([x, -2.75, 0])), run_time=1.6)
                 else:
                     self.play(Rotate(q, -.3, about_point=q.get_center()), run_time=.3)
                     self.play(q.animate.shift(RIGHT * .9), run_time=.7)
@@ -71,7 +71,7 @@ class Ch(Chapter):
 
         with self.beat("missions"):
             self.cut()
-            y = code(["steps:", "  - arm", "  - takeoff: {altitude: 5}", "  - goto: {position: [10, 0, 5]}", "  - circle: {center: [0, 0, 6], radius: 5}", "  - land"], 25, gap=.62).move_to([-3.1, .4, 0])
+            y = code(["steps:", "  - arm", "  - takeoff: {altitude: 5}", "  - goto: {position: [10, 0, 5]}", "  - circle: {center: [0, 0, 6], radius: 5}", "  - land"], 21, gap=.62).move_to([-3.2, .4, 0])
             fr = SurroundingRectangle(y, color=MUTED, buff=.35, corner_radius=.12, stroke_width=2)
             self.play(FadeIn(fr), FadeIn(y[0]), run_time=.4)
             for m, cue in zip(y[1:], ("Arm", "take off", "go to a point", "fly a circle", "land.")):

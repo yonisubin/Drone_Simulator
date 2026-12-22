@@ -17,7 +17,7 @@ class Ch(Chapter):
             self.say("the solid drone")
             self.play(FadeIn(L(T("solid: the truth", 28), -1.0)), run_time=.4)
             self.say("the transparent one")
-            self.play(FadeIn(L(T("ghost: what the firmware believes", 28, CW_C), -1.65)), run_time=.4)
+            self.play(FadeIn(L(lines(("ghost: what the", "firmware believes"), 28, .5, CW_C), -1.9)), run_time=.4)
 
         with self.beat("complementary"):
             self.cut()
@@ -29,7 +29,7 @@ class Ch(Chapter):
             a2 = Arrow(a.get_right(), m.get_bottom() + DOWN * .05, buff=.1, color=YELLOW, stroke_width=3, tip_length=.2)
             a3 = Arrow(m.get_right(), o.get_left(), buff=.1, color=GREEN, stroke_width=6)
             self.say("We trust the gyro")
-            self.play(FadeIn(g), GrowArrow(a1), FadeIn(m), FadeIn(T("trust, moment to moment", 22, MUTED).next_to(a1, UP, buff=.1)), run_time=.7)
+            self.play(FadeIn(g), GrowArrow(a1), FadeIn(m), FadeIn(T("trusted from moment to moment", 22, MUTED).move_to([-1.6, 2.15, 0])), run_time=.7)
             self.play(GrowArrow(a3), FadeIn(o), run_time=.5)
             self.say("use the accelerometer")
             self.play(FadeIn(a), GrowArrow(a2), FadeIn(T("a slow, gentle pull", 22, MUTED).move_to([-.2, -1.0, 0])), run_time=.6)
@@ -86,13 +86,13 @@ class Ch(Chapter):
             now = lambda: min(max(0.0, self.renderer.time - c.t0 - 4.5) * .15, 1.5)  # noqa: E731
             p = roll_plot()
             self.play(FadeIn(p), run_time=.4)
-            self.add(p.curve([0, 1.5], [20, 20], YELLOW, dash="set"), T("commanded 20°", 20, YELLOW).next_to(p.p(0, 20), UR, buff=.08))
+            self.add(p.curve([0, 1.5], [20, 20], YELLOW, dash="set"), T("commanded 20°", 20, YELLOW).move_to(p.p(1.0, 15.8)))
             self.add(live(p, nv["t"], rn, INK, now), live(p, nv["t"], en, CW_C, now, dash="est", width=5))
             self.play(FadeIn(note("slow motion")), run_time=.3)
             self.say(f"{RESULTS['roll_final_naive']:.1f}")
             self.play(FadeIn(L(T(f"truth: {rn[-1]:.1f}°", 30, INK, weight="BOLD"), -3.1)), run_time=.35)
             self.say("the estimate still")
-            self.play(FadeIn(T(f"estimate: {en[-1]:.0f}°", 30, CW_C, weight="BOLD").move_to([-2.0, -3.1, 0], aligned_edge=RIGHT)), run_time=.35)
+            self.play(FadeIn(T(f"estimate: {en[-1]:.0f}°", 30, CW_C, weight="BOLD").move_to([LX, -3.62, 0], aligned_edge=LEFT)), run_time=.35)
 
         with self.beat("lie_why"):
             self.cut()
@@ -119,14 +119,15 @@ class Ch(Chapter):
         with self.beat("lie_fix"):
             self.cut()
             self.say("GPS gives velocity")
-            e1 = eq(r"\hat{\mathbf a}_{\text{GPS}}", r"=", r"\frac{\Delta\mathbf v_{\text{GPS}}}{\Delta t}", size=46, colors={0: BLUE}); L(e1, 2.35)
+            e1 = eq(r"\hat{\mathbf a}_{\text{GPS}}", r"=", r"\frac{\Delta\mathbf v_{\text{GPS}}}{\Delta t}", size=46, colors={0: BLUE}); L(e1, 1.7)
             self.play(Write(e1), run_time=.8)
             self.say("Add that to gravity")
-            e2 = eq(r"\mathbf r", r"=", r"\hat{\mathbf a}_{\text{GPS}}", r"+", r"\begin{pmatrix}0\\0\\g\end{pmatrix}", size=46, colors={0: GREEN, 2: BLUE, 4: ORANGE}).move_to([.6, 2.35, 0])
+            e2 = eq(r"\mathbf r", r"=", r"\hat{\mathbf a}_{\text{GPS}}", r"+", r"\begin{pmatrix}0\\0\\g\end{pmatrix}", size=46, colors={0: GREEN, 2: BLUE, 4: ORANGE}).move_to([1.6, 1.7, 0])
             self.play(Write(e2), run_time=.8)
-            self.play(FadeIn(T("what the accelerometer should read", 24, GREEN).move_to([4.9, 2.35, 0])), run_time=.4)
+            should = T("what the accelerometer should really read", 26, GREEN).move_to([1.6, .1, 0])
+            self.play(FadeIn(should), run_time=.4)
             self.say("With this one change", .7)
-            self.play(FadeOut(e1), FadeOut(e2), *[FadeOut(m) for m in self.mobjects if isinstance(m, Text) and m is not self._heading and m.get_x() > 3], run_time=.3)
+            self.play(FadeOut(e1), FadeOut(e2), FadeOut(should), run_time=.3)
             c = self.clip("08_fixed", x=720)
             now = lambda: min((self.renderer.time - c.t0) * .19, 1.5)  # noqa: E731
             p = roll_plot()
@@ -141,7 +142,7 @@ class Ch(Chapter):
             self.say("If we are always")
             self.play(Write(e), run_time=.9)
             self.say("so we slowly")
-            self.play(FadeIn(T("always corrected the same way? blame the gyro", 24, MUTED).move_to([-3.7, .85, 0])), run_time=.4)
+            self.play(FadeIn(lines(("always corrected the same way?", "then the gyro must be off"), 24, .5, MUTED).move_to([-5.9, .5, 0], aligned_edge=LEFT)), run_time=.4)
             b = flight("bias")
             p = Plot([0, 40, 10], [0, 1.25, .25], 5.4, 3.7, "Gyro-bias error after a knock (°/s)", "time (s)", "", yfmt="{:.2f}").move_to([3.6, -.4, 0])
             self.say("After a big knock")
@@ -149,7 +150,7 @@ class Ch(Chapter):
             self.play(Create(p.curve(b["t"], b["old"], ORANGE, width=6)), FadeIn(T("always learning", 24, ORANGE).move_to(p.p(27, .86))), run_time=1.2)
             self.say("So we only")
             self.play(Write(eq(r"\text{only if }\ \|\mathbf e\| < 3^\circ", size=50, colors={0: GREEN}).move_to([-3.7, -1.0, 0])), run_time=.6)
-            self.play(Create(p.curve(b["t"], b["new"], GREEN, width=6)), FadeIn(T("only near level", 24, GREEN).move_to(p.p(9, .15)).shift(DOWN * .0)), run_time=1.0)
+            self.play(Create(p.curve(b["t"], b["new"], GREEN, width=6)), FadeIn(T("only near level", 24, GREEN).move_to(p.p(28, .24))), run_time=1.0)
 
         with self.beat("floor"):
             self.cut()
@@ -164,7 +165,7 @@ class Ch(Chapter):
             self.say("No algorithm")
             self.play(FadeIn(T("same angle between reading and drone: the same numbers", 26, YELLOW).move_to([0, -2.45, 0])), run_time=.4)
             self.say("about half a degree")
-            self.play(FadeIn(tag(f"with our sensors: {RESULTS['tilt_floor_deg']:.1f}° that nobody can remove", RED, 28).move_to([0, -3.25, 0])), run_time=.4)
+            self.play(FadeIn(tag(f"with our sensors: {RESULTS['tilt_floor_deg']:.1f}° that nobody can remove", RED, 28).move_to([-1.2, -3.25, 0])), run_time=.4)
             self.play(FadeIn(note("angles exaggerated")), run_time=.2)
 
         def axis():
@@ -205,7 +206,7 @@ class Ch(Chapter):
             post = bell(p, 1 + K * (z - 1), np.sqrt(1 - K), GREEN, fill=.3)
             self.play(FadeIn(post), run_time=.8)
             self.say("the Kalman gain")
-            self.play(Write(eq(r"K = \frac{\sigma^2}{\sigma^2 + R}", size=52).move_to([1.0, 2.45, 0])), Write(eq(r"\hat p \leftarrow \hat p + K\,(z - \hat p)", size=50).move_to([4.9, 2.45, 0])), run_time=.9)
+            self.play(Write(eq(r"K = \frac{\sigma^2}{\sigma^2 + R}", size=48).move_to([.6, 2.45, 0])), Write(eq(r"\hat p \leftarrow \hat p + K\,(z - \hat p)", size=46).move_to([4.7, 2.45, 0])), run_time=.9)
             self.say("the result is sharper")
             self.play(FadeIn(T("combined: sharper than either", 24, GREEN, weight="BOLD").move_to(p.p(-.75, .8))), run_time=.4)
 
@@ -233,7 +234,7 @@ class Ch(Chapter):
             self.say("from one noisy sample")
             i = int(np.argmax(np.hypot(*g[:20].T)))
             one = Dot(ax.p(*g[i]), radius=.1, color=RED)
-            self.play(FadeIn(one, scale=2), FadeIn(T(f"one sample: {np.hypot(*g[i]) * 100:.0f} cm off", 28, RED, weight="BOLD").move_to([3.7, 1.5, 0])), run_time=.5)
+            self.play(FadeIn(one, scale=2), FadeIn(T(f"one bad sample: {np.hypot(*g[i]) * 100:.0f} cm off", 28, RED, weight="BOLD").move_to([3.7, 1.5, 0])), run_time=.5)
             self.say("So it averages")
             self.play(LaggedStart(*[FadeIn(Dot(ax.p(*v), radius=.055, color=YELLOW)) for v in g[:20]], lag_ratio=.15), run_time=2.2)
             m = g[:20].mean(axis=0)

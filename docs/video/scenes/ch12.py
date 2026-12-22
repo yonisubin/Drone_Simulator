@@ -24,7 +24,7 @@ class Ch(Chapter):
                 self.say(cue)
                 self.play(FadeIn(VGroup(eq(t, size=44, colors={0: YELLOW}), T(s, 22, MUTED)).arrange(DOWN, buff=.18).move_to([4.0, 1.0 - 1.35 * i, 0])), run_time=.4)
             self.say("Each answer")
-            self.play(FadeIn(tag("a formula, a published table, a conservation law", BLUE, 22).move_to([3.9, -3.2, 0])), run_time=.4)
+            self.play(FadeIn(tag("a formula, a published table, a conservation law", BLUE, 19).move_to([4.1, -3.2, 0])), run_time=.4)
 
         h = flight("hover")
         with self.beat("hover"):
@@ -42,11 +42,11 @@ class Ch(Chapter):
             self.cut()
             self.clip("12_fault", x=720)
             smooth = lambda q: np.convolve(np.pad(tilt_deg(q), 25, mode="edge"), np.ones(51) / 51, "valid")  # noqa: E731
-            p = Plot([0, 12, 3], [0, 15, 5], 5.0, 4.0, "Tilt (°)", "time after the fault (s)", "").move_to([-4.3, -.2, 0])
+            p = Plot([0, 12, 3], [0, 20, 5], 5.0, 4.0, "Tilt (°)", "time after the fault (s)", "").move_to([-4.3, -.2, 0])
             k = old["t"] >= 1
             t = old["t"][k] - 1
             self.say("We took away")
-            self.play(FadeIn(tag("motor 2 at 80% speed", RED, 26).move_to([-4.3, 2.75, 0])), FadeIn(p), run_time=.5)
+            self.play(FadeIn(tag("motor 2 at 80% speed", RED, 26).move_to([3.4, 2.9, 0])), FadeIn(p), run_time=.5)
             self.say("At first it settled")
             self.play(Create(p.curve(t, smooth(old["quat"])[k], RED, width=6)), run_time=2.0)
             self.play(FadeIn(T(f"stuck at {RESULTS['fault_tilt_final_old']:.0f}°", 24, RED).move_to(p.p(9.2, 6.6))), run_time=.3)
@@ -111,7 +111,7 @@ class Ch(Chapter):
             self.hold_until(self.total - 2.6)
             self.play(*[FadeOut(m) for m in self.mobjects if m is not self._driver], run_time=.5)
             c.dim(.35, .5)
-            self.play(FadeIn(T("The 3D Drone Simulator", 56, INK, weight="BOLD").move_to([0, .4, 0])), FadeIn(T("narration: Kokoro  ·  animation: Manim, Panda3D, Blender  ·  every flight: the simulator itself", 24, MUTED).move_to([0, -.5, 0])), run_time=.5)
+            self.play(FadeIn(T("The 3D Drone Simulator", 56, INK, weight="BOLD").move_to([0, .4, 0])), FadeIn(VGroup(T("every flight came from the simulator itself", 24, MUTED), T("narration: Kokoro  ·  animation: Manim, Panda3D, Blender", 20, MUTED)).arrange(DOWN, buff=.25).move_to([0, -.75, 0])), run_time=.5)
             self.hold_until(self.total - .5)
             self.cut(.45)
         self.finish()

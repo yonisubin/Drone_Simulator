@@ -26,7 +26,7 @@ class Ch(Chapter):
         L = lambda m, y: m.move_to([LX, y, 0], aligned_edge=LEFT)  # noqa: E731
         with self.beat("pid_p"):
             self.heading()
-            self.say("P I D", .0) if "P I D" in self.captions["pid_p"] else self.say("The basic tool")
+            self.say("The basic tool")
             e = eq(r"u", r"=", r"k_P\,e", r"+", r"k_I\!\int\! e\,dt", r"-", r"k_D\,\dot y", size=64, colors={2: BLUE, 4: GREEN, 6: ORANGE}).move_to([0, 2.2, 0])
             self.play(FadeIn(e[:2]), run_time=.4)
             wall, y0 = 5.6, -1.2
@@ -43,7 +43,7 @@ class Ch(Chapter):
             self.play(FadeIn(e[2]), Create(spring), FadeIn(T("a spring", 28, BLUE, weight="BOLD").next_to(e[2], DOWN, buff=.35)), run_time=.9)
 
         with self.beat("pid_i"):
-            self.play(*[FadeOut(m) for m in self.mobjects if m not in (self._heading, *e.submobjects, e) and m.get_y() < 1.0], run_time=.4)
+            self.play(*[FadeOut(m) for m in self.mobjects if m is not self._heading and len(m.get_all_points()) and m.get_y() < 1.0], run_time=.4)
             p = Plot([0, 12, 3], [0, 1.6, .5], 8.6, 3.5, "Position, with a steady wind pushing back", "time (s)", "", yticks=[0, .5, 1, 1.5], yfmt="{:.1f}").move_to([-1.4, -1.35, 0])
             t1, a = mass(3, 0, 1.2, load=1.2)
             self.play(FadeIn(p), Create(p.curve([0, 12], [1, 1], YELLOW, dash="set")), FadeIn(note("illustration")), run_time=.5)
@@ -54,7 +54,7 @@ class Ch(Chapter):
             self.say("So the second term")
             t2, b = mass(3, 1.1, 1.2, load=1.2)
             ic = p.curve(t2, b[:, 0], GREEN, width=5)
-            self.play(FadeIn(e[3:5]), FadeIn(T("a running sum", 28, GREEN, weight="BOLD").next_to(e[4], DOWN, buff=.25)), run_time=.4)
+            self.play(FadeIn(e[3:5]), FadeIn(T("a running sum", 28, GREEN, weight="BOLD").next_to(e[4], UP, buff=.02)), run_time=.4)
             self.play(Create(ic), run_time=1.6)
             il = T("with the sum", 24, GREEN).move_to([4.8, p.p(0, 1.05)[1], 0])
             self.play(FadeIn(il), run_time=.3)
@@ -63,25 +63,24 @@ class Ch(Chapter):
             self.say("acts like a damper", .8)
             t3, c = mass(3, 1.1, 3.0, load=1.2)
             self.play(FadeIn(e[5:]), FadeIn(T("a damper", 28, ORANGE, weight="BOLD").next_to(e[6], DOWN, buff=.35)), pc.animate.set_stroke(opacity=.25), pl.animate.set_opacity(.25), run_time=.5)
-            self.play(Create(p.curve(t3, c[:, 0], ORANGE, width=6)), FadeIn(T("and a damper", 24, ORANGE).move_to([4.85, p.p(0, 1.35)[1], 0])), run_time=1.6)
+            self.play(Create(p.curve(t3, c[:, 0], ORANGE, width=6)), FadeIn(T("and a damper", 24, ORANGE).move_to([4.85, p.p(0, 1.35)[1], 0])), run_time=1.3)
 
         with self.beat("windup"):
             self.cut()
-            kw = dict(limit=1.0, target=3.0, n=1600, load=0)
-            t, w = mass(2, 1.5, 2.2, wind_up=True, **kw)
-            t, f = mass(2, 1.5, 2.2, wind_up=False, **kw)
-            p1 = Plot([0, 16, 4], [0, 8, 2], 5.4, 3.9, "The sum", "time (s)", "").move_to([-3.6, -.2, 0])
-            p2 = Plot([0, 16, 4], [0, 6, 1], 5.4, 3.9, "Position", "time (s)", "").move_to([3.6, -.2, 0])
+            kw = dict(limit=1.0, target=4.0, n=2400, load=0)
+            t, w = mass(2, .5, 2.2, wind_up=True, **kw)
+            t, f = mass(2, .5, 2.2, wind_up=False, **kw)
+            p1 = Plot([0, 24, 6], [0, 4, 1], 5.4, 3.9, "The sum", "time (s)", "").move_to([-3.6, -.2, 0])
+            p2 = Plot([0, 24, 6], [0, 8, 2], 5.4, 3.9, "Position", "time (s)", "").move_to([3.6, -.2, 0])
             self.play(FadeIn(p1), FadeIn(p2), FadeIn(note("illustration")), run_time=.4)
             self.say("the sum keeps")
-            top = max(w[:, 2].max(), 1)
-            self.play(Create(p1.curve(t, np.clip(w[:, 2], 0, 8), RED, width=6)), run_time=1.3)
+            self.play(Create(p1.curve(t, np.clip(w[:, 2], 0, 4), RED, width=6)), run_time=1.3)
             self.say("has to be unwound")
-            self.play(Create(p2.curve(t, np.clip(w[:, 0], 0, 6), RED, width=6)), p2.curve([0, 16], [3, 3], YELLOW, dash="set").animate.set_opacity(1), run_time=1.2)
+            self.play(Create(p2.curve(t, w[:, 0], RED, width=6)), FadeIn(p2.curve([0, 24], [4, 4], YELLOW, dash="set")), run_time=1.2)
             self.say("called")
             self.play(FadeIn(T("wind-up", 32, RED, weight="BOLD").move_to([-3.4, 2.75, 0])), run_time=.3)
             self.say("So our integrator")
-            self.play(Create(p1.curve(t, np.clip(f[:, 2], 0, 8), GREEN, width=6)), Create(p2.curve(t, f[:, 0], GREEN, width=6)), FadeIn(T("freeze the sum while the motors are at their limit", 28, GREEN).move_to([-.6, -3.4, 0])), run_time=1.2)
+            self.play(Create(p1.curve(t, np.clip(f[:, 2], 0, 4), GREEN, width=6)), Create(p2.curve(t, f[:, 0], GREEN, width=6)), FadeIn(T("freeze the sum while the motors are at their limit", 28, GREEN).move_to([-.6, -3.4, 0])), run_time=1.2)
 
         with self.beat("cascade"):
             self.cut()
@@ -100,14 +99,14 @@ class Ch(Chapter):
             self.say("So we stack")
             loops = [("position loop", BLUE), ("velocity loop", BLUE), ("attitude loop", GREEN), ("rate loop", ORANGE), ("mixer", YELLOW)]
             lx = np.linspace(-5.5, 5.5, 5)
-            bx = VGroup(*[node(n, "", c, 2.15, .95, 24).move_to([a, -1.1, 0]) for (n, c), a in zip(loops, lx)])
+            bx = VGroup(*[node(n, "", c, 2.15, .95, 21).move_to([a, -1.1, 0]) for (n, c), a in zip(loops, lx)])
             orders = ["velocity", "tilt", "rate", "torque"]
             self.play(FadeIn(bx[0]), FadeIn(T("what the firmware does", 24, MUTED).move_to([0, .2, 0])), run_time=.4)
             oa = VGroup()
             for i in range(4):
                 ar = Arrow(bx[i].get_right(), bx[i + 1].get_left(), buff=.05, color=INK, stroke_width=4, tip_length=.16)
                 oa.add(ar)
-                self.play(GrowArrow(ar), FadeIn(bx[i + 1]), FadeIn(T(orders[i], 19, INK).next_to(ar, UP, buff=.35)), run_time=.45)
+                self.play(GrowArrow(ar), FadeIn(bx[i + 1]), FadeIn(T(orders[i], 19, INK).next_to(ar, UP, buff=.5)), run_time=.45)
             self.play(FadeIn(T("each loop gives orders to the one inside it", 28, INK).move_to([0, -2.7, 0])), run_time=.4)
 
         with self.beat("cascade_walk"):
@@ -197,10 +196,10 @@ class Ch(Chapter):
             self.cut()
             c = self.clip("09_wind", x=720)
             now = self.flown(c, 1.0, .8)
-            p = Plot([0, 12, 3], [0, 40, 10], 4.9, 4.2, "Pushed east (cm)", "time after the wind starts (s)", "").move_to([-4.3, -.3, 0])
+            p = Plot([0, 12, 3], [0, 40, 10], 4.9, 4.2, "East of the target (cm)", "time after the wind starts (s)", "").move_to([-4.3, -.3, 0])
             self.play(FadeIn(p), FadeIn(note("80% speed")), run_time=.4)
             k = w["t"] >= 3
-            tw, xw = w["t"][k] - 3, np.maximum(0, (w["pos"][k, 0] - w["pos"][:300, 0].mean()) * 100)
+            tw, xw = w["t"][k] - 3, w["pos"][k, 0] * 100
             cv = p.curve(tw[tw <= 12], xw[tw <= 12], BLUE, width=6)
             self.add(always_redraw(lambda: cv.copy().pointwise_become_partial(cv, 0, float(np.clip((now() - 3) / 12, .002, 1)))))
             self.say("centimetres")
@@ -250,7 +249,7 @@ class Ch(Chapter):
             self.say("simply add it")
             self.play(Write(e), run_time=.8)
             self.say("feed-forward")
-            self.play(FadeIn(T("feed-forward", 28, GREEN, weight="BOLD").next_to(e[4], DOWN, buff=.3)), Create(p.curve(cf["pos"][:, 0], cf["pos"][:, 1], GREEN, width=5), rate_func=linear), run_time=1.8)
+            self.play(FadeIn(T("feed-forward", 28, GREEN, weight="BOLD").move_to([4.7, .75, 0])), Create(p.curve(cf["pos"][:, 0], cf["pos"][:, 1], GREEN, width=5), rate_func=linear), run_time=1.4)
             self.play(FadeIn(T(f"average radius {RESULTS['circle_radius_ff']:.2f} m", 28, GREEN).move_to([3.4, -.4, 0])), run_time=.3)
             self.say("Feedback fixes")
             self.play(FadeIn(T("feedback: what you did not expect", 28, BLUE).move_to([3.4, -1.7, 0])), run_time=.4)

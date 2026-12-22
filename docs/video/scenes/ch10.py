@@ -3,13 +3,13 @@ from style import *
 NAMES = ("front-right", "rear-left", "front-left", "rear-right")
 
 
-def bars(x0, y0, H, gap=1.05, w=.6):
+def bars(x0, y0, H, gap=1.05, w=.6, drop=.35):
     """Empty 0..1 gauges for the four motors."""
     g = VGroup()
     for i in range(4):
         x = x0 + gap * i
         g.add(Rectangle(width=w, height=H, stroke_width=1.5, stroke_color=MUTED, fill_color=FAINT, fill_opacity=.35).move_to([x, y0 + H / 2, 0]),
-              T(f"M{i + 1}", 22, MUTED).move_to([x, y0 - .35, 0]))
+              T(f"M{i + 1}", 22, MUTED).move_to([x, y0 - drop, 0]))
     return g
 
 
@@ -59,7 +59,7 @@ class Ch(Chapter):
             self.say("Many hobby")
             for v, name in ((.25, "gentle here"), (.85, "touchy here")):
                 a, b = p.p(v - .1, (v - .1) ** 2), p.p(v + .1, (v + .1) ** 2)
-                self.play(FadeIn(Line(a, b, color=ORANGE, stroke_width=14)), FadeIn(T(name, 24, ORANGE).next_to(p.p(v, v * v), (UP + LEFT * .3) if v < .5 else LEFT, buff=.3)), run_time=.45)
+                self.play(FadeIn(Line(a, b, color=ORANGE, stroke_width=14)), FadeIn(T(name, 24, ORANGE).move_to(p.p(.6, .1) if v < .5 else p.p(.4, .85))), run_time=.45)
             self.say("Taking the root")
             self.play(Create(p.curve(u, u, BLUE, width=5)), FadeIn(T("with the root: the same everywhere", 28, BLUE).move_to([3.5, -.6, 0])), run_time=.8)
 
@@ -67,7 +67,7 @@ class Ch(Chapter):
         vals = [ValueTracker(v) for v in (.62, .62, .62, .62)]
         with self.beat("saturate"):
             self.cut()
-            g = bars(X0, Y0, H)
+            g = bars(X0, Y0, H, drop=1.05)
             lv = VGroup(*[level(X0, Y0, H, i, vals[i].get_value) for i in range(4)])
             self.play(FadeIn(g), FadeIn(lv), FadeIn(note("illustration")), run_time=.5)
             top = DashedLine([X0 - .6, Y0 + H, 0], [X0 + 3.75, Y0 + H, 0], color=INK, stroke_width=3)
