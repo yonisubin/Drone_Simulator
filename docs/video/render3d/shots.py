@@ -33,7 +33,7 @@ HALF = (1200, 1080)  # right-hand panel; text goes to its left
 
 SHOTS = {
     "00_bars": Shot("demo", beat("00", "four_numbers"), orbit(2.3, az=-120, el=14, rate=2.5), t0=17.0, size=HALF, fov=40, wind=True),
-    "00_mission": Shot("demo", beat("00", "project", "roadmap"), orbit(17, az=-65, el=26, rate=1.2, target=(3.5, 0.5, 3.2)), t0=1.5, speed=1.3,
+    "00_mission": Shot("demo", beat("00", "project", "roadmap"), orbit(12.5, az=-65, el=20, rate=1.2, target=(3.0, 0.5, 3.4)), t0=1.5, speed=1.3,
                        fov=42, trail=30),
     "01_top": Shot("raw_tumble", beat("01", "parts", "reaction"), orbit(2.0, az=-90, el=89.9, width=2), speed=0.04, size=(1100, 1000), fov=32, ground=False),
     "01_climb": Shot("climb", beat("01", "climb"), orbit(3.3, az=-75, el=8, width=0.9), size=HALF, fov=42, arrows=("thrust",), arrow_scale=.13),

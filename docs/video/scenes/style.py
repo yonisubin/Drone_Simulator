@@ -35,6 +35,17 @@ def T(text, size=30, color=INK, **kw):
     return Text(text, font_size=size, color=color, **kw)
 
 
+def lines(texts, size=28, gap=0.5, color=INK, **kw):
+    """Left-aligned rows on evenly spaced baselines (arrange() spaces by ink, so descenders shift rows)."""
+    g = VGroup()
+    drop = T("p", size, **kw).height - T("x", size, **kw).height
+    for i, t in enumerate(texts):
+        m = T(t, size, color, **kw)
+        m.move_to([0, -i * gap - (drop if any(c in "gjpqy,()Q" for c in t) else 0), 0], aligned_edge=DOWN + LEFT)
+        g.add(m)
+    return g
+
+
 def eq(*parts, size=54, colors: dict | None = None, **kw):
     """Equation from TeX parts; colors maps a part index to a colour."""
     m = MathTex(*parts, font_size=size, **kw)
@@ -119,12 +130,24 @@ class Clip:
     def __init__(self, scene, name, x=0, y=0, fade=0.5):
         self.scene, self.name, self.x, self.y = scene, name, x, y
         self.t0 = scene.renderer.time
-        self.frames = self._decode(CLIPS / f"{name}.mp4")
-        self.frame, self.index = next(self.frames), 0
-        self.tracks = dict(np.load(CLIPS / f"{name}.npz"))
+        if config.frame_rate < 10 and not (CLIPS / f"{name}.npz").exists():   # preview before the footage exists
+            self.frames, self.frame, self.index = iter(()), np.full((HEIGHT - y, WIDTH - x, 3), 40, np.uint8), 0
+            self.tracks = {k: np.full((9999, 2), 540.0) for k in ("center", "nose", "rotor1", "rotor2", "rotor3", "rotor4")}
+        else:
+            self._open(name)
         self.count = len(self.tracks["center"])
         self.level, self._ramps = 0.0, [(self.t0, self.t0 + fade, 0.0, 1.0)]
         self.dead_at = np.inf
+        h, w = self.frame.shape[:2]                      # soft edges wherever a panel ends inside the screen
+        ramp = np.clip(np.arange(w) / 140, 0, 1), np.clip(np.arange(h) / 140, 0, 1)
+        fx = (ramp[0] if x > 0 else 1) * (ramp[0][::-1] if x + w < WIDTH else np.ones(w))
+        fy = (ramp[1] if y > 0 else 1) * (ramp[1][::-1] if y + h < HEIGHT else np.ones(h))
+        self.mask = None if fx.min() * fy.min() == 1 else (fy[:, None] * fx[None, :])[..., None].astype(np.float32)
+
+    def _open(self, name):
+        self.frames = self._decode(CLIPS / f"{name}.mp4")
+        self.frame, self.index = next(self.frames), 0
+        self.tracks = dict(np.load(CLIPS / f"{name}.npz"))
 
     @staticmethod
     def _decode(path):
@@ -161,7 +184,9 @@ class Clip:
         h, w = self.frame.shape[:2]
         x0, y0, x1, y1 = max(self.x, 0), max(self.y, 0), min(self.x + w, WIDTH), min(self.y + h, HEIGHT)
         src = self.frame[y0 - self.y:y1 - self.y, x0 - self.x:x1 - self.x]
-        if level < 0.999:
+        if level < 0.999 or self.mask is not None:
+            if self.mask is not None:
+                level = level * self.mask[y0 - self.y:y1 - self.y, x0 - self.x:x1 - self.x]
             bg = canvas[y0:y1, x0:x1, :3].astype(np.float32)
             src = (bg + (src - bg) * level).astype(np.uint8)
         canvas[y0:y1, x0:x1, :3] = src

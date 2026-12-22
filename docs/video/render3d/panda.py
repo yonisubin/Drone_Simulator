@@ -120,13 +120,16 @@ uniform vec4 p3d_ColorScale; uniform vec3 sun, bg, eye, focus; uniform float mod
 in vec3 world, normal, view; in vec4 vcol, shadow; out vec4 color;
 float grid(vec2 p, float w) { vec2 g = abs(fract(p - .5) - .5) / fwidth(p); return 1. - clamp(min(g.x, g.y) - w, 0., 1.); }
 float lit() {
+  vec3 q = shadow.xyz / shadow.w;                     // outside the shadow map nothing can be shaded
+  if (any(lessThan(q.xy, vec2(0))) || any(greaterThan(q.xy, vec2(1)))) return 1.;
   float s = 0.; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
-    s += textureProj(p3d_LightSource[0].shadowMap, shadow + vec4(i, j, 0, 0) * shadow.w / 1400.);
+    s += textureProj(p3d_LightSource[0].shadowMap, shadow + vec4(i, j, 0, 0) * shadow.w / 800.);
   return s / 9.;
 }
 void main() {
   if (mode > 1.5) {                                   // ground: grid that melts into the background
     float d = length(world.xy - focus.xy), k = exp(-pow(d / fade, 1.6));
+    if (k < .004) { color = vec4(bg, 1); return; }
     vec3 c = mix(bg, vec3(.105, .135, .185), k);
     c = mix(c, vec3(.17, .215, .29), grid(world.xy, .0) * k * exp(-d / (fade * .45)));
     c = mix(c, vec3(.25, .32, .43), grid(world.xy / 5., .5) * k);
@@ -163,7 +166,7 @@ class Renderer:
         self.root.setShaderInputs(sun=core.Vec3(*self.sun), bg=core.Vec3(*BG), eye=core.Vec3(0), focus=core.Vec3(0),
                                   mode=0.0, fade=14.0)
         light = core.DirectionalLight("sun")
-        light.setShadowCaster(True, 2048, 2048)
+        light.setShadowCaster(True, 1024, 1024)
         light.getLens().setFilmSize(3.0, 3.0)
         light.getLens().setNearFar(1, 120)
         self.light = self.root.attachNewNode(light)
@@ -274,6 +277,7 @@ class Renderer:
         if shot.ground:
             q = np.array([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]]) * 900.0
             g = self.mesh([q[[0, 1, 2]], q[[0, 2, 3]]], (1, 1, 1), self.root); g.setShaderInput("mode", 2.0)
+            g.hide(c.BitMask32.bit(5))      # the floor casts no shadow; drawing it into the shadow map is slow
         thrust = [self.arrow(VEC_COLORS["thrust"]) for _ in range(4)] if "thrust" in shot.arrows else []
         single = {k: self.arrow(VEC_COLORS[k]) for k in ("sum", "weight", "drag") if k in shot.arrows}
         trail = streaks = None

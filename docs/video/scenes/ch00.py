@@ -47,7 +47,7 @@ class Ch(Chapter):
             clip.stop(0.4)
             wide = self.clip("00_mission")
             self.play(*[FadeOut(m) for m in (bars, values, ends, title)], run_time=0.4)
-            name = T("Building a drone from first principles", 58, weight="BOLD")
+            name = T("Building a drone from first principles", 48, weight="BOLD")
             sub = T("a quadcopter simulator, and the flight computer that flies it", 30, MUTED).next_to(name, DOWN, buff=0.3)
             block = VGroup(name, sub).move_to(UP * 2.6)
             self.play(FadeIn(name, shift=UP * .2), run_time=0.8)
@@ -62,15 +62,15 @@ class Ch(Chapter):
             cols = [("The machine", BLUE, ["How it flies", "Architecture"], "First"),
                     ("The physics", ORANGE, ["Orientation", "The rigid body", "Motors", "Air and wind"], "Then the physics"),
                     ("The flight computer", GREEN, ["Sensors", "Estimation", "Control", "The mixer"], "other half")]
-            x = -4.7
+            x = -6.3
             for head, c, items, cue in cols:
                 self.say(cue)
-                h = T(head, 34, c, weight="BOLD")
-                rows = VGroup(*[T(i, 28) for i in items]).arrange(DOWN, buff=0.32, aligned_edge=LEFT)
-                g = VGroup(h, Line(ORIGIN, RIGHT * 3.7, color=c, stroke_width=2), rows).arrange(DOWN, buff=0.3, aligned_edge=LEFT)
-                g.move_to([x, 1.9, 0], aligned_edge=UP)
-                self.play(FadeIn(h), Create(g[1]), LaggedStart(*[FadeIn(r, shift=UP * .1) for r in rows], lag_ratio=0.3), run_time=1.4)
-                x += 4.7
+                h = T(head, 29, c, weight="BOLD")
+                h.move_to([x, 1.5 - (.09 if any(q in h.text for q in "pyg") else 0), 0], aligned_edge=DOWN + LEFT)
+                rule = Line([x, 1.2, 0], [x + 3.9, 1.2, 0], color=c, stroke_width=2)
+                rows = lines(items, 28, 0.6).shift([x, .5, 0])
+                self.play(FadeIn(h), Create(rule), LaggedStart(*[FadeIn(r, shift=UP * .1) for r in rows], lag_ratio=0.3), run_time=1.4)
+                x += 4.45
 
         with self.beat("assume"):
             wide.stop(0.5)
@@ -78,7 +78,8 @@ class Ch(Chapter):
             head = T("What you need to know already", 34, MUTED).move_to(UP * 2.2)
             a = eq(r"\mathbf F = m\,\mathbf a", size=70)
             b = eq(r"\tau = I\alpha", size=70)
-            loop = Text("while flying:\n    step()", font="DejaVu Sans Mono", font_size=34, color=INK)
+            loop = VGroup(*[Text(q, font="DejaVu Sans Mono", font_size=34, color=INK) for q in ("while flying:", "step()")])
+            loop[1].next_to(loop[0], DOWN, buff=.2, aligned_edge=LEFT).shift(RIGHT * .8)
             row = VGroup(a, b, loop).arrange(RIGHT, buff=1.6).move_to(ORIGIN)
             names = VGroup(*[T(n, 24, MUTED).next_to(m, DOWN, buff=0.55).set_y(-1.2) for n, m in
                              (("Newton's second law", a), ("torque", b), ("a loop", loop))])

@@ -84,7 +84,7 @@ class Ch(Chapter):
         demos = [("climb", "Climb", "all four faster", (1, 1, 1, 1), "real time"),
                  ("roll", "Roll", "left pair faster than right", (-1, 1, 1, -1), "slow motion · arrow differences ×6"),
                  ("pitch", "Pitch", "rear pair faster than front", (-1, 1, -1, 1), "slow motion · arrow differences ×6"),
-                 ("yaw", "Yaw", "one diagonal faster than the other", (1, 1, -1, -1), "slow motion · arrow differences ×2")]
+                 ("yaw", "Yaw", "one diagonal pair faster", (1, 1, -1, -1), "slow motion · arrow differences ×2")]
         for bid, title, how, levels, note in demos:
             with self.beat(bid):
                 for c in self._clips:
@@ -94,8 +94,8 @@ class Ch(Chapter):
                 else:
                     self.play(*[FadeOut(m) for m in (icon, words, chip)], run_time=.25)
                 self.clip(f"01_{bid}", x=720, y=0, fade=.25)
-                icon = QuadIcon(1.0).move_to([-4.4, -.5, 0])
-                words = VGroup(T(title, 54, weight="BOLD"), T(how, 27, MUTED)).arrange(DOWN, buff=.22, aligned_edge=LEFT).move_to([-6.2, 2.35, 0], aligned_edge=LEFT)
+                icon = QuadIcon(1.0).move_to([-4.4, -.95, 0])
+                words = VGroup(T(title, 54, weight="BOLD"), T(how, 27, MUTED)).arrange(DOWN, buff=.22, aligned_edge=LEFT).move_to([-6.2, 2.0, 0], aligned_edge=LEFT)
                 chip = tag(note).move_to([3.2, -3.5, 0])
                 self.play(FadeIn(icon), FadeIn(words), FadeIn(chip), run_time=.3)
                 self.play(*icon.power(levels), run_time=.4)
@@ -110,7 +110,7 @@ class Ch(Chapter):
             self.clear_all(.3, keep=(head,))
             under = self.clip("01_under", x=720, y=0)
             wx = -5.6
-            motions = VGroup(*[T(m, 28) for m in ("forward / back", "left / right", "up / down", "roll", "pitch", "yaw")]).arrange(DOWN, buff=.3, aligned_edge=LEFT)
+            motions = lines(("forward / back", "left / right", "up / down", "roll", "pitch", "yaw"), 28, .55)
             motions.move_to([wx, -.1, 0], aligned_edge=LEFT)
             h1 = T("6 ways to move", 34, BLUE, weight="BOLD").next_to(motions, UP, buff=.45, aligned_edge=LEFT)
             self.say("six ways")
@@ -166,7 +166,7 @@ class Ch(Chapter):
             extra = Arrow([3, y0 + 1.3, 0], [3, y0 + 2.0, 0], buff=0, color=YELLOW, stroke_width=8, max_tip_length_to_length_ratio=.4)
             self.play(Create(beam), FadeIn(hub), FadeIn(view), GrowArrow(L), GrowArrow(R), run_time=.8)
             self.play(FadeIn(T("left pair", 22, MUTED).next_to(beam, DOWN, buff=.2).set_x(-3)), FadeIn(T("right pair", 22, MUTED).next_to(beam, DOWN, buff=.2).set_x(3)), run_time=.3)
-            self.say("zero point" if "zero point" in self.captions["predict_force"] else "0.14")
+            self.say("0.14")
             dt = eq(r"\Delta T = 0.14\ \mathrm{N}", r"\ \text{each}", size=40, colors={0: YELLOW, 1: MUTED}).next_to(extra, RIGHT, buff=.2)
             self.play(GrowArrow(extra), FadeIn(dt), run_time=.7)
             self.say("They sit")
