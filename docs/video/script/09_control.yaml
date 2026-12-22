@@ -41,7 +41,7 @@ beats:
     Now a test. The drone is hovering when a five metre per second wind switches on. It is pushed back by {wind_step_max_displacement_cm:.0f} centimetres. Then the integrators find the new balance, and it returns, leaning into the wind.
 - id: wind_check
   say: >
-    We can check that lean by hand. Balancing drag against thrust predicts [[3.7°|three point seven degrees]]. The simulation settles at [[4.0°|four point zero]], and the difference is inside that half-degree sensor limit.
+    We can check that lean by hand. Balancing drag against thrust predicts [[{wind_lean_theory:.1f}°|{wind_lean_theory:.1f} degrees]]. The simulation settles at [[{wind_lean:.1f}°|{wind_lean:.1f}]], and the difference is inside that half-degree sensor limit.
 - id: circle_problem
   say: >
     Feedback has a weakness, though. It can only respond to an error that already exists. Flying a circle of five metres takes a constant inward acceleration, v squared over r.

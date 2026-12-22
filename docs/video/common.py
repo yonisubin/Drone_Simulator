@@ -17,6 +17,7 @@ for _d in (AUDIO, FLIGHTS, CLIPS, CHAPTERS):
 
 FPS, WIDTH, HEIGHT = 30, 1920, 1080
 RESULTS = json.loads((ROOT / "docs/report/figures/results.json").read_text())
+RESULTS |= {"wind_lean": -RESULTS["wind_step_final_pitch"], "wind_lean_theory": -RESULTS["wind_step_pitch_theory"]}  # spoken without the sign
 
 # [[written|spoken]] lets the captions show "3.7°" while the voice says "three point seven degrees".
 _DUAL = re.compile(r"\[\[(.+?)\|(.+?)\]\]")
