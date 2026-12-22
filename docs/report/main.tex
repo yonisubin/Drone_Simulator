@@ -1,16 +1,13 @@
-% Capstone project report: Drone Sim.
+% Project report: Drone Sim.
 % Build:  latexmk -pdf main.tex   (from docs/report; needs biber)
 % Figures and the numbers quoted in the text come from figures/make_figures.py.
 
 \documentclass[11pt,a4paper,oneside]{report}
 
-% ---- Edit these for your submission ------------------------------------------------------
+% ---- Title page details ------------------------------------------------------------------
 \newcommand{\ReportTitle}{Drone Sim}
 \newcommand{\ReportSubtitle}{A Physics-Based Quadcopter Simulator with Embedded-Style\\Flight-Control Firmware, State Estimation and Mission Scripting}
 \newcommand{\ReportAuthor}{Yoni}
-\newcommand{\ReportProgramme}{[Degree programme]}
-\newcommand{\ReportInstitution}{[University / Department]}
-\newcommand{\ReportSupervisor}{[Supervisor]}
 \newcommand{\ReportDate}{October 2026}
 % -------------------------------------------------------------------------------------------
 
@@ -91,7 +88,7 @@
 \makeatother
 \setlength{\parskip}{3pt}
 \captionsetup{font=small,labelfont=bf}
-\hypersetup{pdftitle={\ReportTitle: Capstone Report},pdfauthor={\ReportAuthor}}
+\hypersetup{pdftitle={\ReportTitle: Project Report},pdfauthor={\ReportAuthor}}
 
 \begin{document}
 
@@ -99,7 +96,7 @@
 \begin{titlepage}
   \centering
   \vspace*{1.5cm}
-  {\large Capstone Project Report\par}
+  {\large Project Report\par}
   \vspace{1.2cm}
   {\Huge\bfseries \ReportTitle\par}
   \vspace{0.6cm}
@@ -116,11 +113,6 @@
   \end{tikzpicture}
   \vfill
   {\large \ReportAuthor\par}
-  \vspace{0.3cm}
-  {\ReportProgramme\par}
-  {\ReportInstitution\par}
-  \vspace{0.3cm}
-  {Supervisor: \ReportSupervisor\par}
   \vspace{0.8cm}
   {\ReportDate\par}
 \end{titlepage}

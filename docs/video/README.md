@@ -1,6 +1,6 @@
 # Explainer video
 
-Builds a narrated video that explains the simulator, following the capstone report. Drone motion always comes from
+Builds a narrated video that explains the simulator, following the project report. Drone motion always comes from
 simulator runs, and measured numbers are read from `docs/report/figures/results.json`. The finished video is
 about 30 minutes long, with 13 chapters.
 

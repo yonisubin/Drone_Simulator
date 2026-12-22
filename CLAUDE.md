@@ -15,11 +15,11 @@ The project is built in stages, following the plan in `docs/PLAN.md`.
 - All stages 0–8 are done. Stage 8 added: telemetry plots, telemetry recording from the viewer, the F1 live-tuning panel, replay, motor-failure injection, ground effect, and an optional battery model.
 - Deliberately not done: gamepad input (untestable here) and a C export of the firmware.
 - `README.md` is the user-facing guide to running the sim and its controls. Keep it in sync when adding keys or modes.
-- `docs/report/` holds the LaTeX capstone report; the built copy is `docs/Drone_Sim_Capstone_Report.pdf`.
+- `docs/report/` holds the LaTeX project report; the built copy is `docs/Drone_Sim_Report.pdf`.
   - Every figure and every measured number in it comes from `docs/report/figures/make_figures.py`, which writes the PDFs plus `results.tex`: `\Res...` macros used in the prose. Never type a measured number into the `.tex` by hand.
   - Regenerate one figure with `python docs/report/figures/make_figures.py circle`, or only the macros with `... none`. Then run `cd docs/report && latexmk -pdf main.tex`, using MiKTeX with biber.
   - `siunitx` is broken on this MiKTeX, so use the report's `\unit{}` macro.
-  - Copy `main.pdf` to `docs/Drone_Sim_Capstone_Report.pdf` after rebuilding.
+  - Copy `main.pdf` to `docs/Drone_Sim_Report.pdf` after rebuilding.
 - `docs/video/` builds the narrated explainer video. Its `README.md` has the steps, and all output goes to `docs/video/build/` (gitignored).
   - Drone motion comes from simulator runs, and measured numbers come from the report's `results.json`. Never type one into a scene.
   - The narration states some rounded values. After changing a model or default that the report quotes, run `check_results.py`.
