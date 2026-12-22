@@ -1,4 +1,4 @@
-"""Generate every figure in the capstone report from real simulator runs.
+"""Generate every figure in the project report from real simulator runs.
 
 Run from the repository root:
     .venv/Scripts/python docs/report/figures/make_figures.py
