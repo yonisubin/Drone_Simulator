@@ -20,6 +20,8 @@ from manim import MathTex, Scene, Text, VGroup, VMobject, config
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common import CLIPS, FLIGHTS, FPS, HEIGHT, RESULTS, ROOT, WIDTH, load_chapter, load_timing  # noqa: E402,F401
 
+from dronesim.math3d import quat_to_euler, tilt_angle  # noqa: E402
+
 BG = "#0e131c"
 INK, MUTED, FAINT = "#f2f4f8", "#9aa7ba", "#2c3a50"
 # The report's palette, lightened for a dark background: blue, orange, green, yellow.
@@ -66,6 +68,11 @@ def tag(text, color=MUTED, size=20):
     box = RoundedRectangle(corner_radius=0.1, width=t.width + 0.35, height=t.height + 0.24, stroke_width=1.2,
                            stroke_color=color, fill_color=BG, fill_opacity=0.75)
     return VGroup(box, t.move_to(box))
+
+
+def note(text):
+    """Tag in the bottom right corner."""
+    return tag(text).move_to([6.95, -3.6, 0], aligned_edge=RIGHT)
 
 
 def node(title, sub="", color=BLUE, width=2.8, height=1.0, size=26):
@@ -127,6 +134,24 @@ class Plot(VGroup):
 
 def flight(name):
     return dict(np.load(FLIGHTS / f"{name}.npz"))
+
+
+def euler_deg(q):
+    """Roll, pitch, yaw in degrees for an array of [w, x, y, z] quaternions."""
+    return np.degrees([quat_to_euler(v) for v in q])
+
+
+def tilt_deg(q):
+    return np.degrees([tilt_angle(v) for v in q])
+
+
+def bell(plot, mean, sd, color, scale=1.0, fill=.18):
+    """Normal curve on a Plot, filled down to its x axis."""
+    a, b = plot.axes.x_range[0], plot.axes.x_range[1]
+    x = np.linspace(a, b, 240)
+    y = scale * np.exp(-.5 * ((x - mean) / sd) ** 2) / (sd * np.sqrt(TAU))
+    m = VMobject(stroke_color=color, stroke_width=5, fill_color=color, fill_opacity=fill)
+    return m.set_points_as_corners([plot.p(a, 0), *[plot.p(u, v) for u, v in zip(x, y)], plot.p(b, 0)])
 
 
 class QuadIcon(VGroup):

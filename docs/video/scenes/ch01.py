@@ -33,7 +33,7 @@ class Ch(Chapter):
             def spin(i, r=1.0):
                 ccw = i < 2
                 p = top.point(f"rotor{i + 1}")
-                a = Arc(radius=r, start_angle=.35 if ccw else PI - .35, angle=2.0 if ccw else -2.0, arc_center=p, color=CCW_C if ccw else CW_C, stroke_width=6)
+                a = Arc(radius=r, start_angle=(PI + .5 if i == 0 else .35) if ccw else PI - .35, angle=2.0 if ccw else -2.0, arc_center=p, color=CCW_C if ccw else CW_C, stroke_width=6)
                 return a.add_tip(tip_length=.24, tip_width=.24)
 
             center = top.point("center")

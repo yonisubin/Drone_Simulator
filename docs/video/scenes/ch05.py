@@ -21,7 +21,8 @@ class Ch(Chapter):
             self.say("The command sets")
             w = DecimalNumber(0, 0, font_size=60, color=CCW_C, group_with_commas=False)
             w.add_updater(lambda m: m.set_value(1000 * u.get_value()).move_to([-2.9, .7, 0], aligned_edge=RIGHT))
-            self.play(FadeIn(w), FadeIn(T("rad/s", 26, MUTED).move_to([-2.75, .7, 0], aligned_edge=LEFT)), run_time=.4)
+            self.add(w)
+            self.play(FadeIn(T("rad/s", 26, MUTED).move_to([-2.75, .7, 0], aligned_edge=LEFT)), run_time=.4)
             self.say("At full command")
             self.play(u.animate.set_value(1), run_time=1.8)
             self.say("about nine")
@@ -74,7 +75,7 @@ class Ch(Chapter):
             self.play(Create(w), FadeIn(T("weight 9.8 N", 24, ORANGE).next_to(p.p(0.02, 9.81), UR, buff=.1)), FadeIn(T(f"{mx:.1f} N", 28, GREEN, weight="BOLD").next_to(p.p(1, mx), RIGHT, buff=.15)), run_time=.6)
             self.say("half command")
             half = VGroup(DashedLine(p.p(.5, 0), p.p(.5, mx / 4), color=RED, stroke_width=3), Dot(p.p(.5, mx / 4), color=RED, radius=.1))
-            ht = T("50% lifts only half the weight", 26, RED).move_to([4.7, -1.6, 0])
+            ht = T("50% lifts only half the weight", 22, RED).move_to([4.8, -1.6, 0])
             self.play(FadeIn(half), FadeIn(ht), run_time=.5)
             self.say("one over the square")
             ok = VGroup(DashedLine(p.p(uh, 0), p.p(uh, 9.81), color=INK, stroke_width=3), Dot(p.p(uh, 9.81), color=INK, radius=.12))
@@ -109,9 +110,10 @@ class Ch(Chapter):
             f = lambda v: f"{v:+.3f}"  # noqa: E731
             B = [["1"] * 4, [f(s * ARM) for s in (-1, 1, 1, -1)], [f(s * ARM) for s in (-1, 1, -1, 1)], [f(s * YAWL) for s in (-1, -1, 1, 1)]]
             cols = (GREEN, BLUE, ORANGE, YELLOW)
-            left = MathTex(r"\begin{pmatrix}F\\ \tau_{\text{roll}}\\ \tau_{\text{pitch}}\\ \tau_{\text{yaw}}\end{pmatrix}", font_size=50)
+            col = lambda e: Matrix([[x] for x in e], v_buff=.8, element_to_mobject_config={"font_size": 46}, bracket_h_buff=.2)  # noqa: E731
+            left = col([r"F", r"\tau_{\text{roll}}", r"\tau_{\text{pitch}}", r"\tau_{\text{yaw}}"])
             M = Matrix(B, h_buff=1.75, v_buff=.8, element_to_mobject_config={"font_size": 42}, bracket_h_buff=.2)
-            right = MathTex(r"\begin{pmatrix}T_1\\ T_2\\ T_3\\ T_4\end{pmatrix}", font_size=50)
+            right = col([f"T_{i}" for i in range(1, 5)])
             for i, r in enumerate(M.get_rows()):
                 r.set_color(cols[i])
             g = VGroup(left, MathTex("=", font_size=50), M, right).arrange(RIGHT, buff=.3).move_to([0, .4, 0])
@@ -125,7 +127,7 @@ class Ch(Chapter):
             keep = g
 
         with self.beat("weak_yaw"):
-            self.play(*[FadeOut(m) for m in self.mobjects if m not in (self._heading, keep)], keep.animate.scale(.72).move_to([0, 1.55, 0]), run_time=.6)
+            self.play(*[FadeOut(m) for m in self.mobjects if m is not self._heading and m not in keep.get_family()], keep.animate.scale(.72).move_to([0, 1.55, 0]), run_time=.6)
             self.play(M.get_rows()[0].animate.set_opacity(.3), M.get_rows()[2].animate.set_opacity(.3), run_time=.4)
             self.say("One newton")
             sc = 6.4 / ARM

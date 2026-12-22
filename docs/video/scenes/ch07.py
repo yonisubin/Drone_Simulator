@@ -26,7 +26,7 @@ class Ch(Chapter):
             p1 = Plot([0, 5, 1], [-lim, lim, 1.5], 5.6, 3.9, "Roll rate (°/s)", "time (s)", "", yfmt="{:.1f}").move_to([-3.6, -.35, 0])
             self.play(FadeIn(p1), run_time=.4)
             self.play(Create(p1.curve(t[k], np.clip(deg[k], -lim, lim), YELLOW, width=2.5)), run_time=1.0)
-            self.play(Create(p1.curve(t[k], np.clip(tru[k], -lim, lim), INK, width=3)), FadeIn(T("gyro", 24, YELLOW).move_to(p1.p(.6, 2.6))), FadeIn(T("truth", 24, INK).move_to(p1.p(1.7, 2.6))), run_time=.7)
+            self.play(Create(p1.curve(t[k], np.clip(tru[k], -lim, lim), INK, width=3)), FadeIn(T("gyro", 24, YELLOW).move_to(p1.p(3.4, 3.45))), FadeIn(T("truth", 24, INK).move_to(p1.p(4.4, 3.45))), run_time=.7)
             self.say("called a bias")
             self.play(FadeIn(tag("a constant offset: bias", YELLOW, 24).move_to([-3.4, -3.35, 0])), run_time=.35)
             self.say("Add up a biased")
@@ -60,9 +60,9 @@ class Ch(Chapter):
         with self.beat("slow_sensors"):
             self.cut()
             z = d["pos"][:, 2]
-            p1 = Plot([0, 10, 5], [4.5, 5.5, .5], 3.6, 3.3, "Height (m)", "time (s)", "", yfmt="{:.1f}").move_to([-4.75, -.1, 0])
-            p2 = Plot([0, 10, 5], [-6, 6, 3], 3.6, 3.3, "Heading (°)", "time (s)", "").move_to([.1, -.1, 0])
-            p3 = Plot([0, 10, 5], [-1, 1, .5], 3.6, 3.3, "East position (m)", "time (s)", "", yfmt="{:.1f}").move_to([4.95, -.1, 0])
+            p1 = Plot([0, 10, 5], [4.5, 5.5, .5], 3.6, 3.3, "Height (m)", "time (s)", "", yfmt="{:.1f}").move_to([-4.85, -.1, 0])
+            p2 = Plot([0, 10, 5], [-6, 6, 3], 3.6, 3.3, "Heading (°)", "time (s)", "").move_to([-.05, -.1, 0])
+            p3 = Plot([0, 10, 5], [-1, 1, .5], 3.6, 3.3, "East position (m)", "time (s)", "", yfmt="{:.1f}").move_to([4.7, -.1, 0])
             dots = lambda p, x, y, step: VGroup(*[Dot(p.p(a, b), radius=.035, color=YELLOW, fill_opacity=.8) for a, b in zip(x[::step], y[::step])])  # noqa: E731
             yaw = np.degrees(d["mag"])
             sets = [(p1, d["baro_t"], np.clip(d["baro"], 4.5, 5.5), 4, z, "barometer, 50 Hz", "The barometer"), (p2, d["mag_t"], np.clip(yaw, -6, 6), 4, None, "magnetometer, 50 Hz", "The magnetometer"),

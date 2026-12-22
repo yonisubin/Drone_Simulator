@@ -20,7 +20,7 @@ class Ch(Chapter):
             a = eq(r"p", r"=", r"\rho", r"\,R_s\,", r"T", size=66, colors={0: ORANGE, 2: BLUE, 4: RED}).move_to([3.4, 1.5, 0])
             self.play(Write(a), run_time=.7)
             for i, n, cue, dx in ((0, "pressure", "pressure, density", -.3), (2, "density", None, 0), (4, "temperature", None, .5)):
-                self.play(FadeIn(T(n, 22, a[i].get_color()).next_to(a[i], DOWN, buff=.3).shift(RIGHT * dx)), run_time=.25)
+                self.play(FadeIn(T(n, 22, a[i].get_color()).move_to([a[i].get_x() + dx, .72, 0])), run_time=.25)
             self.say("And the pressure")
             b = eq(r"\frac{dp}{dh}", r"=", r"-\rho\,g", size=66, colors={0: ORANGE, 2: BLUE}).move_to([3.4, -1.1, 0])
             self.play(Write(b), run_time=.7)
@@ -54,7 +54,7 @@ class Ch(Chapter):
             self.say("ten percent")
             self.play(FadeIn(r[2]), Create(p.curve(h / 1000, [uh * np.sqrt(1.225 / isa_density(v)) for v in h], ORANGE, width=6)), FadeIn(Dot(p.p(2, uh * RESULTS["hover_2000_ratio"]), radius=.12, color=YELLOW)), run_time=.8)
             self.say("never told the altitude")
-            self.play(FadeIn(tag("the flight computer just finds it needs more", GREEN, 24).move_to([-4.2, -1.9, 0])), run_time=.4)
+            self.play(FadeIn(lines(("the flight computer is not told,", "it just finds it needs more"), 25, .5, GREEN).move_to([-6.4, -1.8, 0], aligned_edge=LEFT)), run_time=.4)
 
         with self.beat("wind_profile"):
             self.cut()
@@ -66,12 +66,12 @@ class Ch(Chapter):
             hf = np.linspace(.5, 10, 60)
             env = VMobject(stroke_color=YELLOW, stroke_width=4).set_points_smoothly([[base + 5.2 * (v / 10) ** .14, y0 + .5 * v, 0] for v in hf])
             self.play(Create(env), FadeIn(T("10 m", 22, MUTED).move_to([base - .6, y0 + 5, 0])), FadeIn(T("ground", 22, MUTED).move_to([base - .1, y0 - .35, 0])), run_time=.6)
-            self.play(Write(eq(r"w(h) = w_{10}\left(\frac{h}{10\ \mathrm m}\right)^{0.14}", size=52).move_to([4.2, .6, 0])), run_time=.8)
+            self.play(Write(eq(r"w(h) = w_{10}\left(\frac{h}{10\ \mathrm m}\right)^{0.14}", size=48).move_to([4.2, .6, 0])), run_time=.8)
 
         d = flight("gusts")
         with self.beat("gusts"):
             self.cut()
-            p = Plot([0, 60, 10], [-6, 6, 3], 11.6, 3.7, "One minute of gusts (m/s)", "time (s)", "").move_to([0, .1, 0])
+            p = Plot([0, 60, 10], [-9, 9, 3], 11.6, 3.7, "One minute of gusts (m/s)", "time (s)", "").move_to([0, .1, 0])
             self.play(FadeIn(p), run_time=.4)
             left = self._beat["start"] + self._beat["duration"] - self.renderer.time - 1.0
             a = p.curve(d["t"], d["g"][:, 0], BLUE, width=3.5)
@@ -100,8 +100,9 @@ class Ch(Chapter):
             self.say("the speed relative")
             v = eq(r"\mathbf v_r", r"=", r"\mathbf v_{\text{drone}}", r"-", r"\mathbf w_{\text{wind}}", size=48, colors={0: BLUE, 4: CW_C}).move_to([-6.45, .5, 0], aligned_edge=LEFT)
             self.play(Write(v), run_time=.8)
+            W = RESULTS["wind_step_wind_at_drone"]
             self.say("A drone hovering")
-            self.play(FadeIn(lines(("drone's speed:  0", "wind:  about 4.5 m/s", "airspeed:  about 4.5 m/s"), 27, .55, MUTED).move_to([-6.45, -1.2, 0], aligned_edge=LEFT)), FadeIn(c.follow(T("drag", 24, YELLOW), "center", RIGHT * 1.6 + UP * .35)), FadeIn(tag("drag arrow enlarged").move_to([5.9, -3.6, 0])), run_time=.5)
+            self.play(FadeIn(lines(("drone's speed:  0", f"wind:  about {W:.1f} m/s", f"airspeed:  about {W:.1f} m/s"), 27, .55, MUTED).move_to([-6.45, -1.2, 0], aligned_edge=LEFT)), FadeIn(c.follow(T("drag", 24, YELLOW), "center", RIGHT * 1.6 + UP * .35)), FadeIn(note("drag arrow enlarged")), run_time=.5)
             self.say("flying.", .4)
             self.play(FadeIn(tag("it is flying, just not going anywhere", YELLOW, 22).move_to([-4.4, -2.75, 0])), run_time=.4)
 
@@ -142,7 +143,7 @@ class Ch(Chapter):
             c = self.clip("06_lean", x=720)
             for n, col, off in (("thrust", GREEN, UP * 1.5 + LEFT * .85), ("weight", ORANGE, DOWN * 1.6 + LEFT * .8), ("drag", YELLOW, RIGHT * 1.6 + UP * .35)):
                 self.play(FadeIn(c.follow(T(n, 24, col), "center", off)), run_time=.2)
-            self.play(FadeIn(tag("drag arrow ×12").move_to([5.9, -3.6, 0])), run_time=.2)
+            self.play(FadeIn(note("drag arrow ×12")), run_time=.2)
             self.say("the sideways part")
             self.play(FadeIn(T("lean into the wind", 32, INK, weight="BOLD").move_to([-6.4, 1.4, 0], aligned_edge=LEFT)), Write(eq(r"\tan\theta", r"=", r"\frac{F_{\text{drag}}}{m\,g}", size=58, colors={0: YELLOW}).move_to([-4.6, 0, 0])), run_time=.8)
 
@@ -162,19 +163,19 @@ class Ch(Chapter):
             self.say("extra lift")
             self.play(FadeIn(eq(r"\frac{T_{\text{near}}}{T_{\text{free}}} = \frac{1}{1-\left(\frac{R}{4z}\right)^2}", size=36).move_to([-4.5, -3.2, 0])), run_time=.5)
             self.say("float on this cushion")
-            self.play(FadeIn(tag("half speed").move_to([6.1, -3.6, 0])), run_time=.3)
+            self.play(FadeIn(note("half speed")), run_time=.3)
 
         with self.beat("battery"):
             self.cut()
             b = flight("battery")
-            p1 = Plot([0, 120, 30], [12, 16, 1], 5.4, 3.7, "Battery voltage (V)", "time (s)", "").move_to([-3.6, -.3, 0])
+            p1 = Plot([0, 120, 30], [12, 17, 1], 5.4, 3.7, "Battery voltage (V)", "time (s)", "").move_to([-3.6, -.3, 0])
             p2 = Plot([0, 120, 30], [70, 95, 5], 5.4, 3.7, "Motor command (%)", "time (s)", "").move_to([3.4, -.3, 0])
             self.play(FadeIn(p1), FadeIn(p2), run_time=.4)
             self.say("its voltage sags")
             self.play(Create(p1.curve(b["t"], b["volts"], ORANGE, width=6)), run_time=1.8)
             self.say("raise the throttle")
             self.play(Create(p2.curve(b["t"], b["cmd"], GREEN, width=6)), run_time=1.8)
-            self.play(FadeIn(T(f"{RESULTS['battery_cmd_start']:.0f}%", 28, GREEN, weight="BOLD").move_to(p2.p(12, 75.5))), FadeIn(T(f"{RESULTS['battery_cmd_end']:.0f}%", 28, GREEN, weight="BOLD").move_to(p2.p(103, 93))), run_time=.4)
+            self.play(FadeIn(T(f"{RESULTS['battery_cmd_start']:.0f}%", 28, GREEN, weight="BOLD").move_to(p2.p(27, 72.5))), FadeIn(T(f"{RESULTS['battery_cmd_end']:.0f}%", 28, GREEN, weight="BOLD").move_to(p2.p(82, 92.5))), run_time=.4)
             self.say("It only notices")
             self.play(FadeIn(tag("it only notices that it is sinking", MUTED, 26).move_to([0, -3.4, 0])), run_time=.4)
             self.hold_until(self.total - .5)

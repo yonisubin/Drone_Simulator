@@ -6,7 +6,8 @@ LX = -4.35                       # centre of the text column
 
 
 def axis_label(clip, key, text, color):
-    return clip.follow(T(text, 24, color, weight="BOLD"), f"tip_{key}")
+    away = {"world_x": RIGHT * .45, "world_y": RIGHT * .45 + UP * .12, "world_z": UP * .22}.get(key, ORIGIN)
+    return clip.follow(T(text, 24, color, weight="BOLD"), f"tip_{key}", away)
 
 
 class Ch(Chapter):
@@ -34,7 +35,7 @@ class Ch(Chapter):
                 r.set_color(k)
             bl = VGroup(*[axis_label(c, f"body_{a}", a, k) for a, k in zip("xyz", (XC, YC, ZC))])
             self.play(FadeIn(br), FadeIn(bl), run_time=.5)
-            self.play(FadeIn(tag("illustration").move_to([6.1, -3.6, 0])), run_time=.3)
+            self.play(FadeIn(note("illustration")), run_time=.3)
 
         with self.beat("why_both"):
             self.cut()
@@ -51,13 +52,14 @@ class Ch(Chapter):
         with self.beat("matrix"):
             self.cut()
             c = self.clip("03_matrix", x=720)
+            self.wait(.5)
             for a, k in zip("xyz", (XC, YC, ZC)):
                 self.add(axis_label(c, f"body_{a}", a, k))
             for a, n, k in (("x", "east", XC), ("y", "north", YC), ("z", "up", ZC)):
                 self.add(axis_label(c, f"world_{a}", n, k))
             d, now = flight("pose_frames"), self.flown(c, 18)
             q = lambda: d["quat"][min(int(now() * 100), len(d["quat"]) - 1)]  # noqa: E731
-            R = eq(r"\mathbf R\ =", size=56).move_to([-6.35, 1.0, 0], aligned_edge=LEFT)
+            R = eq(r"\mathbf R", r"=", size=56).move_to([-5.15, 1.0, 0], aligned_edge=RIGHT)
             nums = VGroup()
             for i in range(3):
                 for j, k in enumerate((XC, YC, ZC)):
@@ -67,7 +69,8 @@ class Ch(Chapter):
             lb = VGroup(Line([-4.95, 2.0, 0], [-4.95, 0, 0]), Line([-4.95, 2.0, 0], [-4.8, 2.0, 0]), Line([-4.95, 0, 0], [-4.8, 0, 0])).set_stroke(INK, 3)
             rb = VGroup(Line([-1.6, 2.0, 0], [-1.6, 0, 0]), Line([-1.6, 2.0, 0], [-1.75, 2.0, 0]), Line([-1.6, 0, 0], [-1.75, 0, 0])).set_stroke(INK, 3)
             self.say("rotation matrix")
-            self.play(FadeIn(R), FadeIn(nums), FadeIn(lb), FadeIn(rb), run_time=.6)
+            self.add(nums)
+            self.play(FadeIn(R), FadeIn(lb), FadeIn(rb), run_time=.6)
             self.say("forward, left")
             heads = VGroup(*[T(n, 20, k).move_to([-4.3 + 1.05 * j, 2.3, 0]) for j, (n, k) in enumerate((("forward", XC), ("left", YC), ("up", ZC)))])
             self.play(LaggedStart(*[FadeIn(h) for h in heads], lag_ratio=.5), run_time=.9)
@@ -81,7 +84,7 @@ class Ch(Chapter):
         with self.beat("euler"):
             self.cut()
             c = self.clip("03_euler", x=720)
-            self.play(FadeIn(tag("illustration").move_to([6.1, -3.6, 0])), run_time=.3)
+            self.play(FadeIn(note("illustration")), run_time=.3)
             d, now = flight("pose_euler"), self.flown(c)
             val = lambda i: d["euler"][min(int(now() * 100), len(d["euler"]) - 1), i]  # noqa: E731
             for k, (n, i, cue) in enumerate((("yaw", 2, "yaw, then"), ("pitch", 1, "pitch, then"), ("roll", 0, "roll."))):
@@ -90,7 +93,8 @@ class Ch(Chapter):
                 num = DecimalNumber(0, 0, font_size=48, color=YELLOW, unit=r"^\circ")
                 num.add_updater(lambda m, i=i, y=y: m.set_value(val(i)).move_to([-2.6, y, 0], aligned_edge=RIGHT))
                 self.say(cue)
-                self.play(FadeIn(lab), FadeIn(num), run_time=.4)
+                self.add(num)
+                self.play(FadeIn(lab), run_time=.4)
             self.say("Euler angles", .2)
             self.play(FadeIn(tag("Euler angles", BLUE, 26).move_to([-5.45, 2.35, 0])), run_time=.4)
             self.say("positive pitch means")
@@ -99,7 +103,7 @@ class Ch(Chapter):
         with self.beat("gimbal"):
             self.cut()
             c = self.clip("03_gimbal", x=720)
-            self.play(FadeIn(tag("illustration").move_to([6.1, -3.6, 0])), run_time=.3)
+            self.play(FadeIn(note("illustration")), run_time=.3)
             d, now = flight("pose_gimbal"), self.flown(c)
             val = lambda i: d["euler"][min(int(now() * 100), len(d["euler"]) - 1), i]  # noqa: E731
             rowsg = VGroup()
@@ -145,7 +149,8 @@ class Ch(Chapter):
         with self.beat("axis_angle"):
             self.cut()
             c = self.clip("03_axis", x=720)
-            self.play(FadeIn(tag("illustration").move_to([6.1, -3.6, 0])), run_time=.3)
+            self.wait(.4)
+            self.play(FadeIn(note("illustration")), run_time=.3)
             n = c.follow(eq(r"\hat{\mathbf n}", size=50, colors={0: YELLOW}), "tip_axis")
             self.add(n)
             d, now = flight("pose_axis"), self.flown(c)
@@ -157,7 +162,8 @@ class Ch(Chapter):
             an = DecimalNumber(0, 0, font_size=48, color=YELLOW, unit=r"^\circ")
             an.add_updater(lambda m: m.set_value(al()).next_to(a, RIGHT, buff=.25))
             ax = eq(r"\text{axis}\ \ ", r"\hat{\mathbf n}", size=44, colors={1: YELLOW}).move_to([-6.4, .6, 0], aligned_edge=LEFT)
-            self.play(FadeIn(a), FadeIn(an), FadeIn(ax), run_time=.4)
+            self.add(an)
+            self.play(FadeIn(a), FadeIn(ax), run_time=.4)
 
         with self.beat("quaternion"):
             q = eq(r"\mathbf q", r"=", r"\Big(", r"\cos\tfrac{\alpha}{2}", r",\ ", r"\hat{\mathbf n}\,\sin\tfrac{\alpha}{2}", r"\Big)", size=50, colors={3: BLUE, 5: ORANGE}).move_to([-6.4, -.6, 0], aligned_edge=LEFT)
@@ -173,7 +179,7 @@ class Ch(Chapter):
                 f = (lambda: np.cos(np.radians(al() / 2))) if i == 0 else (lambda i=i: nh[i - 1] * np.sin(np.radians(al() / 2)))
                 m.add_updater(lambda m, i=i, f=f: m.set_value(f()).move_to([-5.8 + 1.15 * i, -1.65, 0]))
                 vals.add(m)
-            self.play(FadeIn(vals), run_time=.4)
+            self.add(vals)
             self.say("Their squares")
             self.play(FadeIn(eq(r"q_w^2 + q_x^2 + q_y^2 + q_z^2 = 1", size=42).move_to([-6.4, -2.6, 0], aligned_edge=LEFT)), run_time=.5)
 

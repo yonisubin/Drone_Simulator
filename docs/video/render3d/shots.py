@@ -94,3 +94,36 @@ SHOTS |= {
     # 7 sensors
     "07_drone": Shot("hover", beat("07", "cross"), orbit(1.7, az=-120, el=18, rate=1.5), t0=2, size=HALF, fov=40),
 }
+
+
+def lie_time(tau):
+    """Hover until the voice gives the command, then slow motion."""
+    return min(max(0.0, tau - 4.5) * 0.15, 1.5)
+
+
+SHOTS |= {
+    # 8 estimation: the ghost is the firmware's estimate
+    "08_goal": Shot("hover", beat("08", "goal"), orbit(1.6, az=-115, el=16, rate=1.5), size=HALF, fov=42, ghost="est"),
+    "08_naive": Shot("roll_naive", beat("08", "lie"), orbit(2.0, az=180, el=5, width=.3), speed=lie_time, size=HALF, fov=42, ghost="est"),
+    "08_fixed": Shot("roll_fixed", 11.0, orbit(2.0, az=180, el=5, width=.3), speed=lambda tau: min(tau * .19, 1.5), size=HALF, fov=42, ghost="est"),
+    # 9 control
+    "09_roll": Shot("roll_fixed", beat("09", "roll_step"), orbit(2.0, az=180, el=5, width=.3), speed=lambda tau: min(tau * .12, 1.5), size=HALF, fov=42),
+    "09_wind": Shot("wind_step", beat("09", "wind_step"), orbit(2.7, az=-90, el=6, target=(.1, 0, 5)), t0=1.0, speed=.8, size=HALF, fov=42, wind=True),
+    "09_circle": Shot("circle_noff", beat("09", "circle_problem"), orbit(13.5, az=-90, el=42, target=(0, 0, 4.4)), t0=.2, speed=.62, size=HALF, fov=52, trail=14),
+    # 10 mixer
+    "10_knock": Shot("knock", beat("10", "knock"), orbit(2.9, az=-70, el=14, width=.9), t0=.2, speed=.4, size=HALF, fov=46, arrows=("thrust",), arrow_scale=.11),
+}
+
+FLIP = 28.65                                       # flight time at which the demo mission starts its flip
+SHOTS |= {
+    # 11 flying it
+    "11_mission": Shot("demo", beat("11", "mission_fly"), orbit(8.5, az=-70, el=20, rate=1.5, offset=(0, 0, .3), width=.8), t0=.8, speed=28.0 / beat("11", "mission_fly"),
+                       fov=44, trail=14, wind=True),
+    "11_flip_slow": Shot("demo", beat("11", "flip_intro"), orbit(2.5, az=-97, el=6, width=.3), t0=FLIP - .1, speed=1.05 / beat("11", "flip_intro"), size=HALF, fov=46,
+                         arrows=("thrust",), arrow_scale=.09),
+    "11_land": Shot("demo", beat("11", "mission_end"), orbit(4.6, az=-75, el=13, rate=2, width=.6), t0=34.0, speed=8.4 / beat("11", "mission_end"), fov=44, trail=6, wind=True),
+    # 12 evidence
+    "12_hover": Shot("hover", beat("12", "hover"), orbit(1.8, az=-60, el=15, rate=1.5), t0=4, size=HALF, fov=40),
+    "12_fault": Shot("weak_new", beat("12", "fault"), orbit(2.4, az=-125, el=14, width=.8), t0=.2, speed=12.6 / beat("12", "fault"), size=HALF, fov=44, arrows=("thrust",), arrow_scale=.11),
+    "12_close": Shot("circle_ff", beat("12", "close"), orbit(7.0, az=-60, el=16, rate=3, width=.8, zoom=.75), speed=12.4 / beat("12", "close"), fov=44, trail=10),
+}

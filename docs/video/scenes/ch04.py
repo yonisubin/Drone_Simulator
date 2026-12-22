@@ -35,8 +35,8 @@ class Ch(Chapter):
             for i, cue, name, col in ((2, "thrust, rotated", "thrust", GREEN), (4, "the push of the air", "air", YELLOW), (6, "plus weight", "weight", ORANGE)):
                 self.say(cue)
                 off = {2: UP * 1.1 + RIGHT * .8, 4: RIGHT * 2.05 + UP * .3, 6: DOWN * 1.2 + RIGHT * .8}[i]
-                self.play(FadeIn(e[i - 1] if i > 2 else e[2]), FadeIn(e[i]), FadeIn(c.follow(T(name, 24, col), "center", off)), run_time=.4)
-            self.play(FadeIn(tag("half speed · air arrow ×12").move_to([5.4, -3.6, 0])), run_time=.25)
+                self.play(*([FadeIn(e[i - 1])] if i > 2 else []), FadeIn(e[i]), FadeIn(c.follow(T(name, 24, col), "center", off)), run_time=.4)
+            self.play(FadeIn(note("half speed · air arrow ×12")), run_time=.25)
 
         with self.beat("rotation_simple"):
             self.cut()
@@ -67,7 +67,7 @@ class Ch(Chapter):
             self.play(FadeIn(lines(("spin axis:", "wanders"), 30, .55, YELLOW).move_to([-6.4, .7, 0], aligned_edge=LEFT)), FadeIn(c.follow(eq(r"\boldsymbol\omega", size=48, colors={0: YELLOW}), "tip_omega", RIGHT * .2)), run_time=.4)
             self.say("Its energy")
             self.play(FadeIn(lines(("angular momentum", "and energy: constant"), 30, .55, BLUE).move_to([-6.4, -.9, 0], aligned_edge=LEFT)), FadeIn(c.follow(eq(r"\mathbf L", size=48, colors={0: BLUE}), "tip_momentum", LEFT * .35)), run_time=.4)
-            self.play(FadeIn(tag("rigid-body model, slow motion").move_to([5.3, -3.6, 0])), run_time=.25)
+            self.play(FadeIn(note("rigid-body model, slow motion")), run_time=.25)
 
         with self.beat("state"):
             self.cut()
@@ -106,7 +106,7 @@ class Ch(Chapter):
             self.play(GrowArrow(segs[0]), run_time=.5)
             self.play(LaggedStart(*[GrowArrow(s) for s in segs[1:]], lag_ratio=.8), run_time=3.2)
             self.say("errors pile up")
-            self.play(FadeIn(T("spirals outward: free energy", 28, ORANGE).move_to([-6.4, -.2, 0], aligned_edge=LEFT)), FadeIn(tag("illustration, large steps").move_to([5.5, -3.6, 0])), run_time=.4)
+            self.play(FadeIn(T("spirals outward: free energy", 28, ORANGE).move_to([-6.4, -.2, 0], aligned_edge=LEFT)), FadeIn(note("illustration, large steps")), run_time=.4)
 
         with self.beat("rk4"):
             o, r, to, truth = rig()
@@ -129,7 +129,7 @@ class Ch(Chapter):
             self.cut()
             d = flight("integrators")
             L10 = lambda v: np.log10(np.maximum(v, 1e-16))  # noqa: E731
-            p = Plot([0, 20, 5], [-16, 0, 4], 9.0, 4.4, "Relative energy error, torque-free tumble, 1 ms steps", "time (s)", "error", yticks=[-16, -12, -8, -4, 0])
+            p = Plot([0, 20, 5], [-16, 0, 4], 9.0, 4.4, "Relative energy error, torque-free tumble, 1 ms steps", "time (s)", "", yticks=[-16, -12, -8, -4, 0])
             names = {-16: "10⁻¹⁶", -12: "10⁻¹²", -8: "10⁻⁸", -4: "10⁻⁴", 0: "1"}
             for m, v in zip(p[2][:5], (-16, -12, -8, -4, 0)):
                 m.become(T(names[v], 19, MUTED).move_to(m, aligned_edge=RIGHT))
@@ -146,7 +146,7 @@ class Ch(Chapter):
         with self.beat("ground"):
             self.cut()
             c = self.clip("04_touch", x=720)
-            self.play(FadeIn(tag("slow motion").move_to([6.1, -3.6, 0])), run_time=.25)
+            self.play(FadeIn(note("slow motion")), run_time=.25)
             self.say("If the height drops")
             self.play(FadeIn(eq(r"\text{if } z<0:\quad", r"z = 0", size=44, colors={1: YELLOW}).move_to([-6.4, 1.7, 0], aligned_edge=LEFT)), run_time=.4)
             self.say("removes any downward")
@@ -160,7 +160,7 @@ class Ch(Chapter):
             c = self.clip("04_crash", x=720, fade=.2)
             d = flight("crash")
             hit = -d["vel"][:, 2].min()
-            self.play(FadeIn(T("Crash if…", 34, RED, weight="BOLD").move_to([-6.4, 1.9, 0], aligned_edge=LEFT)), FadeIn(tag("slow motion").move_to([6.1, -3.6, 0])), run_time=.3)
+            self.play(FadeIn(T("Crash if…", 34, RED, weight="BOLD").move_to([-6.4, 1.9, 0], aligned_edge=LEFT)), FadeIn(note("slow motion")), run_time=.3)
             self.say("faster than")
             self.play(FadeIn(T("impact faster than 3 m/s", 30).move_to([-6.4, 1.0, 0], aligned_edge=LEFT)), run_time=.35)
             self.say("tilted more")

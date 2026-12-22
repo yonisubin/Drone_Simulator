@@ -39,7 +39,7 @@ def shots():
         return sphere(p, 2.5 - 0.02 * tau, -75 + 6.5 * tau, 1.5 - 0.9 * tau), p
 
     def behind(tau, p):                                   # flip: from behind, so the roll is seen face on
-        return np.array([p[0] + 0.9, p[1] - 2.7, 5.9]), p
+        return np.array([p[0] + 0.6, p[1] - 1.9, 5.9]), p
 
     return {
         # name: flight, flight time as a function of clip time, duration, camera(clip time, smoothed position), lens mm

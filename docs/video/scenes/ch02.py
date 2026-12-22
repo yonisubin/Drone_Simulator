@@ -38,11 +38,11 @@ class Ch(Chapter):
         with self.beat("boundary"):
             self.say("Sensor readings")
             a1 = vec([-1.5, .15, 0], [2.5, .15, 0], YELLOW, 8)
-            l1 = T("sensor readings", 24, YELLOW).move_to([.0, .55, 0]).add_background_rectangle(BG, .85, buff=.08)
+            l1 = T("sensor readings", 24, YELLOW).move_to([.95, .55, 0]).add_background_rectangle(BG, .85, buff=.08)
             self.play(GrowArrow(a1), FadeIn(l1), run_time=.6)
             self.say("Four motor commands")
             a2 = vec([2.5, -2.35, 0], [-1.5, -2.35, 0], YELLOW, 8)
-            l2 = T("4 motor commands", 24, YELLOW).move_to([0, -1.95, 0]).add_background_rectangle(BG, .85, buff=.08)
+            l2 = T("4 motor commands", 24, YELLOW).move_to([.95, -1.95, 0]).add_background_rectangle(BG, .85, buff=.08)
             self.play(GrowArrow(a2), FadeIn(l2), run_time=.6)
 
         with self.beat("truth"):
@@ -123,7 +123,8 @@ class Ch(Chapter):
             cnt = DecimalNumber(0, 0, font_size=60, color=PHYS).move_to([.7, -2.2, 0])
             cnt.add_updater(lambda m: m.set_value(total.get_value()).move_to([.7, -2.2, 0], aligned_edge=RIGHT))
             cl = T("ms of physics", 26, MUTED).move_to([1.0, -2.2, 0], aligned_edge=LEFT)
-            self.play(Create(tub), FadeIn(tl), FadeIn(cnt), FadeIn(cl), run_time=.6)
+            self.add(cnt)
+            self.play(Create(tub), FadeIn(tl), FadeIn(cl), run_time=.6)
             self.say("Each drawn frame")
             for ms_ in (17, 33, 21, 28):
                 f = tag(f"frame took {ms_} ms", BLUE, 24).move_to([-5.0, -.75, 0])
