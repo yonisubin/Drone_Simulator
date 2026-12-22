@@ -81,8 +81,7 @@ def final(out: str, only: list[str]) -> None:
     srt = BUILD / f"{out}.srt"
     srt.write_text(captions(names, offsets))
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(BUILD / "list.txt"), "-i", str(BUILD / "chapters.txt"),
-                    "-i", str(srt), "-map", "0:v", "-map", "0:a", "-map", "2:s", "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                    "-af", "volume=6dB,alimiter=limit=0.84:level=false",  # the voice comes out near -22 LUFS; bring it to about -16
+                    "-i", str(srt), "-map", "0:v", "-map", "0:a", "-map", "2:s", "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy", "-c:a", "copy",
                     "-c:s", "mov_text", "-metadata:s:s:0", "language=eng", "-movflags", "+faststart", str(BUILD / f"{out}.mp4")], check=True)
     print(f"{BUILD / out}.mp4: {sum(lengths) / 60:.1f} min")
 
