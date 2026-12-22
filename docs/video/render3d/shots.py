@@ -33,8 +33,8 @@ HALF = (1200, 1080)  # right-hand panel; text goes to its left
 
 SHOTS = {
     "00_bars": Shot("demo", beat("00", "four_numbers"), orbit(2.3, az=-120, el=14, rate=2.5), t0=17.0, size=HALF, fov=40, wind=True),
-    "00_mission": Shot("demo", beat("00", "project", "roadmap"), orbit(12.5, az=-65, el=20, rate=1.2, target=(3.0, 0.5, 3.4)), t0=1.5, speed=1.3,
-                       fov=42, trail=30),
+    "00_mission": Shot("demo", beat("00", "project", "roadmap"), orbit(7.5, az=-65, el=17, rate=1.2, offset=(0, 0, 0.5), width=1.5), t0=1.5, speed=1.3,
+                       fov=42, trail=14),
     "01_top": Shot("raw_tumble", beat("01", "parts", "reaction"), orbit(2.0, az=-90, el=89.9, width=2), speed=0.04, size=(1100, 1000), fov=32, ground=False),
     "01_climb": Shot("climb", beat("01", "climb"), orbit(3.3, az=-75, el=8, width=0.9), size=HALF, fov=42, arrows=("thrust",), arrow_scale=.13),
     "01_roll": Shot("roll", beat("01", "roll"), orbit(2.4, az=180, el=9, width=1.5), speed=0.2, size=HALF, fov=42, arrows=("thrust",), gain=6, arrow_scale=.13),
@@ -42,7 +42,7 @@ SHOTS = {
     "01_yaw": Shot("yaw", beat("01", "yaw"), orbit(2.4, az=-140, el=32), speed=0.3, size=HALF, fov=42, arrows=("thrust",), gain=2, arrow_scale=.13),
     "01_under": Shot("tilt", beat("01", "underactuated"), orbit(2.9, az=-90, el=3), t0=0.85, speed=0.08, size=HALF, fov=42,
                      arrows=("sum", "weight"), arrow_scale=.07),
-    "01_tumble": Shot("raw_tumble", beat("01", "unstable", "tumble"), watch((-7.5, -1.2, 5.2), home=(0, 0, 7.5), blend=0.8), speed=tumble_time, fov=48,
+    "01_tumble": Shot("raw_tumble", beat("01", "unstable", "tumble"), orbit(3.6, az=180, el=22, offset=(0, 0.7, 0), width=0.4), speed=tumble_time, fov=48,
                       arrows=("thrust",), arrow_scale=.13, trail=1.5),
     "01_fall": Shot("raw_tumble", beat("01", "verdict"), orbit(2.6, az=180, el=6), speed=fall_loop, size=(900, 1080), fov=36, arrows=("sum",), arrow_scale=.07),
 }

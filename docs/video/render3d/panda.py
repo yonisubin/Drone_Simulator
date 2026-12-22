@@ -307,7 +307,7 @@ class Renderer:
             b.camera.setPos(*map(float, eye)); b.camera.lookAt(c.Point3(*map(float, target)), c.Vec3(0, 0, 1))
             if trail: trail.removeNode(); trail = None
             if shot.trail:
-                trail = self.ribbon([[flight.at("pos", s) + (drawn - pos) for s in np.linspace(max(t - shot.trail, flight.t[0]), t, 140)]],
+                trail = self.ribbon([[flight.at("pos", s) + (drawn - pos) for s in np.linspace(max(t - shot.trail, flight.t[0]), t, max(140, int(25 * shot.trail)))]],
                                     eye, (1.0, .78, .25), 0.0016)
             if streaks: streaks.removeNode(); streaks = None
             if shot.wind:

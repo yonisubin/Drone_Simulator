@@ -25,7 +25,7 @@ beats:
     and for rotation the errors pile up as energy that came from nowhere.
 - id: rk4
   say: >
-    The simulator uses [[RK4|R K four]], the fourth-order Runge Kutta method. It samples the slope four times: at the start, twice in the middle, and at the end, and takes a weighted average.
+    The simulator uses [[RK4|R K four]], the fourth-order [[Runge-Kutta|Roonga Kutta]] method. It samples the slope four times: at the start, twice in the middle, and at the end, and takes a weighted average.
     Halve the step, and the error falls by a factor of sixteen.
 - id: energy_result
   say: >

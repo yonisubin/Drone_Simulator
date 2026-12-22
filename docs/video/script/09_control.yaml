@@ -12,7 +12,7 @@ beats:
     The third term looks at how fast things are changing, and acts like a damper, to stop it overshooting.
 - id: windup
   say: >
-    There is a trap in the middle term. If the motors are already at their limit, the sum keeps growing for no benefit, and has to be unwound later. That is called windup.
+    There is a trap in the middle term. If the motors are already at their limit, the sum keeps growing for no benefit, and has to be unwound later. That is called [[windup|wind-up]].
     So our integrator freezes whenever the output is saturated.
 - id: cascade
   say: >
