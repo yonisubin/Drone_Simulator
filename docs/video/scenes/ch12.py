@@ -24,7 +24,7 @@ class Ch(Chapter):
                 self.say(cue)
                 self.play(FadeIn(VGroup(eq(t, size=44, colors={0: YELLOW}), T(s, 22, MUTED)).arrange(DOWN, buff=.18).move_to([4.0, 1.0 - 1.35 * i, 0])), run_time=.4)
             self.say("Each answer")
-            self.play(FadeIn(tag("a formula, a published table, a conservation law", BLUE, 19).move_to([4.1, -3.2, 0])), run_time=.4)
+            self.play(FadeIn(tag("a formula, a published table, a conservation law", BLUE, 18).move_to([3.85, -3.2, 0])), run_time=.4)
 
         h = flight("hover")
         with self.beat("hover"):

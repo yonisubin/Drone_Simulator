@@ -184,7 +184,7 @@ class Ch(Chapter):
             self.play(FadeIn(gl), run_time=.3)
             self.say("how unsure")
             w = DoubleArrow(p.p(-1.55, .3), p.p(-.45, .3), buff=0, color=INK, stroke_width=4, tip_length=.16)
-            wl = T("how unsure", 24).next_to(w, RIGHT, buff=.3)
+            wl = T("how unsure", 24).next_to(w, RIGHT, buff=.75)
             self.play(FadeIn(w), FadeIn(wl), run_time=.4)
 
         with self.beat("kalman_predict"):
@@ -192,7 +192,7 @@ class Ch(Chapter):
             e = eq(r"\hat p \leftarrow \hat p + \hat v\,\Delta t + \tfrac12 a\,\Delta t^2", size=50, colors={0: BLUE}).move_to([2.6, 2.45, 0])
             self.say("It moves the guess")
             self.play(Write(e), m.animate.set_value(1.0), s.animate.set_value(1.0), run_time=3.0)
-            self.play(FadeIn(T("predict: moves and spreads", 26, BLUE).move_to(p.p(-1.4, .62))), run_time=.4)
+            self.play(FadeIn(T("predict: moves and spreads", 26, BLUE).move_to(p.p(2.2, .62))), run_time=.4)
             pl = self.mobjects[-1]
 
         with self.beat("kalman_update"):
@@ -208,7 +208,7 @@ class Ch(Chapter):
             self.say("the Kalman gain")
             self.play(Write(eq(r"K = \frac{\sigma^2}{\sigma^2 + R}", size=48).move_to([.6, 2.45, 0])), Write(eq(r"\hat p \leftarrow \hat p + K\,(z - \hat p)", size=46).move_to([4.7, 2.45, 0])), run_time=.9)
             self.say("the result is sharper")
-            self.play(FadeIn(T("combined: sharper than either", 24, GREEN, weight="BOLD").move_to(p.p(-.75, .8))), run_time=.4)
+            self.play(FadeIn(T("combined: sharper than either", 24, GREEN, weight="BOLD").move_to(p.p(-1.75, .8))), run_time=.4)
 
         h, sn = flight("hover"), flight("sensors")
         with self.beat("kalman_result"):

@@ -71,7 +71,7 @@ class Ch(Chapter):
         d = flight("gusts")
         with self.beat("gusts"):
             self.cut()
-            p = Plot([0, 60, 10], [-9, 9, 3], 11.6, 3.7, "One minute of gusts (m/s)", "time (s)", "").move_to([0, .1, 0])
+            p = Plot([0, 60, 10], [-10, 10, 5], 11.6, 3.7, "One minute of gusts (m/s)", "time (s)", "").move_to([0, .1, 0])
             self.play(FadeIn(p), run_time=.4)
             left = self._beat["start"] + self._beat["duration"] - self.renderer.time - 1.0
             a = p.curve(d["t"], d["g"][:, 0], BLUE, width=3.5)
@@ -104,7 +104,7 @@ class Ch(Chapter):
             self.say("A drone hovering")
             self.play(FadeIn(lines(("drone's speed:  0", f"wind:  about {W:.1f} m/s", f"airspeed:  about {W:.1f} m/s"), 27, .55, MUTED).move_to([-6.45, -1.2, 0], aligned_edge=LEFT)), FadeIn(c.follow(T("drag", 24, YELLOW), "center", RIGHT * 1.6 + UP * .35)), FadeIn(note("drag arrow enlarged")), run_time=.5)
             self.say("flying.", .4)
-            self.play(FadeIn(tag("it is flying, just not going anywhere", YELLOW, 22).move_to([-4.4, -2.75, 0])), run_time=.4)
+            self.play(FadeIn(tag("it is flying, just not going anywhere", YELLOW, 20).move_to([-4.25, -2.75, 0])), run_time=.4)
 
         f = flight("free_fall")
         from dronesim.math3d import quat_to_rotmat  # noqa: F401
@@ -161,7 +161,7 @@ class Ch(Chapter):
             dot = always_redraw(lambda: Dot(p.p(float(kap(zz())), min(zz(), 1.5)), radius=.12, color=YELLOW))
             self.play(FadeIn(dot), run_time=.3)
             self.say("extra lift")
-            self.play(FadeIn(eq(r"\frac{T_{\text{near}}}{T_{\text{free}}} = \frac{1}{1-\left(\frac{R}{4z}\right)^2}", size=36).move_to([-4.5, -3.2, 0])), run_time=.5)
+            self.play(FadeIn(eq(r"\frac{T_{\text{near}}}{T_{\text{free}}} = \frac{1}{1-\left(\frac{R}{4z}\right)^2}", size=34).move_to([-4.5, -3.35, 0])), run_time=.5)
             self.say("float on this cushion")
             self.play(FadeIn(note("half speed")), run_time=.3)
 

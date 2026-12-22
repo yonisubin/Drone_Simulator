@@ -237,7 +237,7 @@ class Ch(Chapter):
             cv = p.curve(cn["pos"][:, 0], cn["pos"][:, 1], RED, width=5)
             self.add(always_redraw(lambda: cv.copy().pointwise_become_partial(cv, 0, float(np.clip(now() / cn["t"][-1], .002, 1)))))
             self.say("v squared over r")
-            self.play(FadeIn(eq(r"a = \frac{v^2}{r}", size=56).move_to(p.p(0, 0))), run_time=.5)
+            self.play(FadeIn(eq(r"a = \frac{v^2}{r}", size=48).move_to(p.p(2.1, 1.7))), run_time=.5)
             self.say("flies wide")
             self.play(FadeIn(tag(f"average radius {RESULTS['circle_radius_noff']:.1f} m instead of 5", RED, 26).move_to([3.4, -3.3, 0])), run_time=.4)
 
@@ -249,7 +249,7 @@ class Ch(Chapter):
             self.say("simply add it")
             self.play(Write(e), run_time=.8)
             self.say("feed-forward")
-            self.play(FadeIn(T("feed-forward", 28, GREEN, weight="BOLD").move_to([4.7, .75, 0])), Create(p.curve(cf["pos"][:, 0], cf["pos"][:, 1], GREEN, width=5), rate_func=linear), run_time=1.4)
+            self.play(FadeIn(T("feed-forward", 28, GREEN, weight="BOLD").move_to([4.7, .5, 0])), Create(p.curve(cf["pos"][:, 0], cf["pos"][:, 1], GREEN, width=5), rate_func=linear), run_time=1.4)
             self.play(FadeIn(T(f"average radius {RESULTS['circle_radius_ff']:.2f} m", 28, GREEN).move_to([3.4, -.4, 0])), run_time=.3)
             self.say("Feedback fixes")
             self.play(FadeIn(T("feedback: what you did not expect", 28, BLUE).move_to([3.4, -1.7, 0])), run_time=.4)

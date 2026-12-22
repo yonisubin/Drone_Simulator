@@ -66,7 +66,7 @@ class Ch(Chapter):
             self.say("axis of rotation")
             self.play(FadeIn(lines(("spin axis:", "wanders"), 30, .55, YELLOW).move_to([-6.4, .7, 0], aligned_edge=LEFT)), FadeIn(c.follow(eq(r"\boldsymbol\omega", size=48, colors={0: YELLOW}), "tip_omega", RIGHT * .2)), run_time=.4)
             self.say("Its energy")
-            self.play(FadeIn(lines(("angular momentum", "and energy: constant"), 30, .55, BLUE).move_to([-6.4, -.9, 0], aligned_edge=LEFT)), FadeIn(c.follow(eq(r"\mathbf L", size=48, colors={0: BLUE}), "tip_momentum", LEFT * .35)), run_time=.4)
+            self.play(FadeIn(lines(("angular momentum", "and energy: constant"), 30, .55, BLUE).move_to([-6.4, -.9, 0], aligned_edge=LEFT)), FadeIn(c.follow(eq(r"\mathbf L", size=48, colors={0: BLUE}), "tip_momentum", RIGHT * .4 + DOWN * .25)), run_time=.4)
             self.play(FadeIn(note("rigid-body model, slow motion")), run_time=.25)
 
         with self.beat("state"):
