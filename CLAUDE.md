@@ -20,6 +20,9 @@ The project is built in stages, following the plan in `docs/PLAN.md`.
   - Regenerate one figure with `python docs/report/figures/make_figures.py circle`, or only the macros with `... none`. Then run `cd docs/report && latexmk -pdf main.tex`, using MiKTeX with biber.
   - `siunitx` is broken on this MiKTeX, so use the report's `\unit{}` macro.
   - Copy `main.pdf` to `docs/Drone_Sim_Capstone_Report.pdf` after rebuilding.
+- `docs/video/` builds the narrated explainer video. Its `README.md` has the steps, and all output goes to `docs/video/build/` (gitignored).
+  - Drone motion comes from simulator runs, and measured numbers come from the report's `results.json`. Never type one into a scene.
+  - The narration states some rounded values. After changing a model or default that the report quotes, run `check_results.py`.
 - `docs/DESIGN.md` explains the architecture, the design decisions and the physics and control equations.
   - Update it when you change a model, a loop structure, or a default that it quotes; it cites config values and measured results.
   - Its mermaid diagrams can be checked with `npx @mermaid-js/mermaid-cli -i docs/DESIGN.md -o .scratch/x.md`.

@@ -1,7 +1,8 @@
 # Explainer video
 
 Builds a narrated video that explains the simulator, following the capstone report. Drone motion always comes from
-simulator runs, and measured numbers are read from `docs/report/figures/results.json`.
+simulator runs, and measured numbers are read from `docs/report/figures/results.json`. The finished video is
+about 30 minutes long, with 13 chapters.
 
 Setup (Linux, Python 3.13), run from the repository root:
 
@@ -22,7 +23,7 @@ Then, from `docs/video/`, in this order:
 | `python narrate.py` | voice for each beat; its length sets the length of the animation |
 | `python flights.py` | flies and saves the scenarios shown in 3D |
 | `python render3d/panda.py --all` | renders the flight clips (skips finished ones) |
-| `python render3d/blender_shots.py 00_hook` | renders a showcase shot (slow without a GPU; resumes) |
+| `python render3d/blender_shots.py 00_hook`, then `11_flip` | renders the two showcase shots (slow without a GPU; resumes) |
 | `python build.py chapters` | renders the Manim chapters and adds the narration |
 | `python build.py final` | joins them, with chapter marks and captions |
 

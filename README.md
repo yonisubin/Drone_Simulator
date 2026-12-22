@@ -125,4 +125,5 @@ The plot shows truth against the flight controller's estimate against its setpoi
 | `docs/Drone_Sim_Capstone_Report.pdf` | Full capstone-style report (LaTeX source in `docs/report/`): theory, models, derivations, results, citations |
 | `docs/DESIGN.md` | The architecture, the engineering decisions behind it, and the physics and control theory the code implements |
 | `docs/PLAN.md` | The staged development plan |
+| `docs/video/` | Source of the narrated 30-minute explainer video (Manim, Panda3D, Blender); its README has the build steps |
 | `CLAUDE.md` | Conventions for contributors |
