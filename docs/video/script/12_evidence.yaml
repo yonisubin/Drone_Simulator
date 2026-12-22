@@ -1,0 +1,28 @@
+title: Evidence, limits and lessons
+beats:
+- id: tests
+  say: >
+    How do we know any of this is right? There are a hundred and seventy-three automatic tests, and they check physics, not code. Does free fall match one half g t squared? Is energy conserved?
+    Does a drone in the wind lean the right way? Each answer comes from a formula, a published table, or a conservation law.
+- id: hover
+  say: >
+    In still air, with noisy sensors, the drone holds its height to within {hover_z_max_err_cm:.0f} centimetres, and its position to within {hover_xy_max_err_cm:.0f}.
+- id: fault
+  say: >
+    And the broken motor? We took away twenty percent of one motor's speed, without telling the controller. At first it settled with a permanent tilt of about five degrees.
+    The integrator that should have cancelled the fault was hitting a limit that we had set too low.
+    Raise the limit, and the tilt fades to about half a degree. A limit like that is not just a safety number. It decides which failures you can survive.
+- id: lessons
+  say: >
+    Most of the best ideas here arrived like that: as a failed test. The creeping drone. The lying accelerometer. The integrator that learned the wrong thing. The circle that was too wide.
+    In each case the temptation is to loosen the test. In each case, the physics was trying to tell us something.
+- id: limits
+  say: >
+    It is still a model. The ground touches the drone at a single point. The propellers have no blade flapping. The sensor noise is tidier than real life. And if a motor dies completely, this controller cannot save it.
+- id: future
+  say: >
+    What comes next? The firmware never touches the graphics or the computer's clock, so it could be rewritten in C, put on a real microcontroller, and flown against this same simulated world. After that, a real drone.
+- id: close
+  say: >
+    So, that is the whole loop. The sensors guess. The estimator decides what to believe. The controller decides what it wants. The mixer turns that into four numbers. The motors push on the air, and the world answers.
+    Five hundred times a second. And from the outside, it just looks like flying.

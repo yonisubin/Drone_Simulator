@@ -1,0 +1,35 @@
+title: From motors to forces
+beats:
+- id: command
+  say: >
+    How does a number between zero and one become a force? The command sets a target speed.
+    At full command, the rotor turns at a thousand radians per second, about nine and a half thousand revolutions per minute.
+- id: lag
+  say: >
+    But a rotor has inertia, so it cannot jump there. It closes the gap at a rate proportional to the gap itself,
+    the same equation as a cooling cup of coffee. After thirty milliseconds it has covered sixty-three percent of the distance.
+    That sounds quick, but this delay limits how aggressive the whole controller can be.
+- id: thrust
+  say: >
+    Once it is spinning, the thrust is proportional to the square of the speed, and to the density of the air.
+    The reaction torque follows the same pattern, with a smaller constant.
+- id: hover
+  say: >
+    That square matters. At full speed the four motors together make {max_thrust_total:.1f} newtons, twice the drone's weight.
+    You might guess that hovering takes half command. It takes one over the square root of two: {hover_command:.0%}.
+- id: wrench
+  say: >
+    Next, combine the four rotors. The thrusts simply add. Each one also makes a torque about the centre of mass: force times lever arm.
+    Left minus right gives roll. Back minus front gives pitch. And yaw comes only from the reaction torques.
+- id: matrix
+  say: >
+    We can write all of it as one matrix. Four thrusts go in. Total thrust and three torques come out.
+    Remember this matrix, because the flight controller is going to run it backwards.
+- id: weak_yaw
+  say: >
+    Look at the size of the last row. One newton of extra thrust buys [[0.159 N·m|zero point one six newton metres]] of roll,
+    but only [[0.016 N·m|zero point zero one six]] of yaw. Yaw is ten times weaker. When the motors run out of room, that decides what gets sacrificed.
+- id: health
+  say: >
+    Every motor also has a health factor, normally one. Turn it down, and that motor quietly loses top speed, like a chipped propeller.
+    The flight controller is not told.

@@ -1,0 +1,19 @@
+title: Sensors
+beats:
+- id: cross
+  say: >
+    That is the world. Now we cross the line into the firmware, and lose sight of the truth. All we get is five sensors, and every one of them is flawed.
+- id: gyro
+  say: >
+    The gyroscope measures rotation rate, five hundred times a second. It is quick and clean, but it has a small constant error, called a bias.
+    Add up a biased rate, and your angle slowly drifts away.
+- id: accel
+  say: >
+    The accelerometer has a misleading name. It cannot feel gravity. It feels every force except gravity. On a table, it reads one g, upward, because the table is pushing it.
+    In free fall, it reads zero. So at rest, it tells you which way is up. Hold on to those words, at rest.
+- id: slow_sensors
+  say: >
+    The barometer gives height, with about ten centimetres of noise. The magnetometer gives heading. And GPS gives position to about twenty centimetres, and velocity, but only ten times a second.
+- id: fusion
+  say: >
+    So one sensor is fast but drifts. Another is steady but easily fooled. Another is accurate but slow. None is good enough alone. The trick is to combine them.

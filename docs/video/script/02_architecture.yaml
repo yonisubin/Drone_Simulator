@@ -1,0 +1,42 @@
+title: Architecture
+beats:
+- id: two_worlds
+  say: >
+    The most important decision in this project is where to draw one line. On one side is the world: the airframe, the motors,
+    the air, the ground. That is the physics layer. On the other side is the code that would run on the drone's
+    microcontroller. That is the firmware.
+- id: boundary
+  say: >
+    Only two things may cross. Sensor readings go in to the firmware. Four motor commands come out. That is all.
+- id: truth
+  say: >
+    The reason is honesty. A simulator knows exactly where the drone is, to sixteen digits. A real flight controller never does.
+    It would be easy to let the controller peek at the true position, and everything would look wonderful, and it would be useless
+    on a real aircraft. So the firmware package does not import the physics at all. It cannot cheat, even by accident.
+- id: sensors_side
+  say: >
+    That even decides where the sensor code goes. A simulated gyroscope takes the true rotation rate and adds errors.
+    It needs the truth, so it belongs on the physics side of the line, even though a sensor feels like part of the electronics.
+- id: inputs_viewer
+  say: >
+    Two more pieces complete the picture. The inputs, a keyboard pilot or a scripted mission, give the firmware its goals.
+    And the viewer draws everything, but only reads. It never pushes on the simulation.
+- id: loop
+  say: >
+    Now, how does time pass? The heart of the program is a loop. Every pass moves the physics forward by one millisecond.
+    Every second pass, the sensors are sampled and the firmware runs, choosing four new motor commands, which are held until next time.
+    So physics runs at a thousand steps per second, and the firmware at five hundred. Slower sensors report at their own pace:
+    the barometer fifty times a second, GPS only ten.
+- id: fixed_step
+  say: >
+    The step is always exactly one millisecond, no matter how fast the computer draws. Each drawn frame hands its duration
+    to an accumulator, and the loop spends it in whole ticks. Slow motion just means pouring in less time.
+    And with seeded random numbers, the same flight comes out identical every time.
+- id: sources
+  say: >
+    Everything that can fly the drone has the same shape: one function, called tick, which takes sensor readings and returns four numbers.
+    The keyboard, the flight controller and the mission runner all fit the same socket, so the rest of the program never needs to know who is flying.
+- id: config
+  say: >
+    And every physical constant and every tuning number lives in one configuration file. The firmware gets its own copy
+    of the airframe data, like a data sheet. What it believes and what is true can then disagree, and later we will use that to break a motor behind its back.

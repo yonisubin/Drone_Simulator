@@ -1,0 +1,52 @@
+title: Control
+beats:
+- id: pid_p
+  say: >
+    Now we know roughly where we are. How do we get to where we want to be? The basic tool is the [[PID|P I D]] controller. Take the error, the distance between what you want and what you have.
+    The first term pushes in proportion to it, like a spring.
+- id: pid_i
+  say: >
+    A spring alone will sag under a constant load, such as a steady wind. So the second term adds up the error over time, and keeps pushing harder until the error is really gone.
+- id: pid_d
+  say: >
+    The third term looks at how fast things are changing, and acts like a damper, to stop it overshooting.
+- id: windup
+  say: >
+    There is a trap in the middle term. If the motors are already at their limit, the sum keeps growing for no benefit, and has to be unwound later. That is called windup.
+    So our integrator freezes whenever the output is saturated.
+- id: cascade
+  say: >
+    One [[PID|P I D]] cannot fly a drone, because the motors do not control position directly. Torque changes the rotation rate. Rate changes angle. Angle changes acceleration, then velocity, and finally position.
+    So we stack the controllers in the same order. Each loop gives orders to the one inside it.
+- id: cascade_walk
+  say: >
+    You are two metres short, so the position loop asks for some speed. The velocity loop turns that into an acceleration. Then we need a tilt, then a rotation rate, then a torque.
+- id: thrust_vector
+  say: >
+    The middle step is the clever one. We want a certain acceleration, and we also have to hold up our own weight. Add the two arrows, and you have the force we need.
+    The drone can only push along its own z axis, so the direction of that arrow is the tilt, and its length is the thrust.
+- id: attitude
+  say: >
+    Next, the attitude loop compares where we are pointing with where we should be pointing, using a quaternion, and asks for a rotation rate about exactly the right axis.
+    And the innermost loop compares that rate with the gyro, and asks for torque.
+- id: roll_step
+  say: >
+    Here is the result. A command to roll by twenty degrees gets to within two degrees in {roll_time_to_2deg:.1f} seconds, with barely any overshoot.
+- id: bandwidth
+  say: >
+    Why does the stack work? Because every inner loop is two or three times faster than the one around it. Rate is the quickest, then attitude, then velocity, then position.
+    To the outer loop, the inner one simply does as it is told. If two of them ran at similar speeds, they would fight.
+- id: wind_step
+  say: >
+    Now a test. The drone is hovering when a five metre per second wind switches on. It is pushed back by {wind_step_max_displacement_cm:.0f} centimetres. Then the integrators find the new balance, and it returns, leaning into the wind.
+- id: wind_check
+  say: >
+    We can check that lean by hand. Balancing drag against thrust predicts [[3.7°|three point seven degrees]]. The simulation settles at [[4.0°|four point zero]], and the difference is inside that half-degree sensor limit.
+- id: circle_problem
+  say: >
+    Feedback has a weakness, though. It can only respond to an error that already exists. Flying a circle of five metres takes a constant inward acceleration, v squared over r.
+    The only way for feedback to produce that is to be in the wrong place all the time. So the drone flies wide, at {circle_radius_noff:.1f} metres.
+- id: feedforward
+  say: >
+    But we know the circle in advance. So we calculate that acceleration, and simply add it to the command. This is feed-forward. The average radius becomes {circle_radius_ff:.2f}.
+    Feedback fixes what you did not expect. Feed-forward handles what you already know.

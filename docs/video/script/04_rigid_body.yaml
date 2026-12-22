@@ -1,0 +1,45 @@
+title: The rigid body
+beats:
+- id: newton
+  say: >
+    Now we can write down how the drone moves. For its centre of mass, it is Newton's second law.
+    Mass times acceleration equals thrust, rotated into the world frame by R, plus the push of the air, plus weight.
+- id: rotation_simple
+  say: >
+    For rotation, there is a matching law. In your mechanics course it was torque equals I alpha. In three dimensions, there is one extra term.
+- id: euler_eq
+  say: >
+    The moment of inertia is only constant if you ride along with the body, so we work in the spinning body frame,
+    and that adds omega cross I omega. It is the gyroscopic term. It means that spinning about one axis can cause turning about another.
+- id: tumble
+  say: >
+    You can see it here. No torque at all acts on this drone, yet its axis of rotation keeps wandering.
+    That is not an error. Its energy and its angular momentum are both perfectly constant.
+- id: state
+  say: >
+    So the complete state of the drone is thirteen numbers. Three for position, three for velocity, four for the quaternion, three for the angular velocity.
+    Given those, and the forces, we know how fast each one is changing. All that is left is to step forward in time.
+- id: euler_method
+  say: >
+    The obvious way is Euler's method. Take the slope now, and follow it for one step. But the slope changes during the step, so you always end up slightly off the curve,
+    and for rotation the errors pile up as energy that came from nowhere.
+- id: rk4
+  say: >
+    The simulator uses [[RK4|R K four]], the fourth-order Runge Kutta method. It samples the slope four times: at the start, twice in the middle, and at the end, and takes a weighted average.
+    Halve the step, and the error falls by a factor of sixteen.
+- id: energy_result
+  say: >
+    Here is that same torque-free tumble, for twenty seconds. Euler's method gains almost nine percent in energy.
+    With [[RK4|R K four]] the error is a few parts in ten trillion. It costs four evaluations instead of one, and it is worth it.
+- id: ground
+  say: >
+    Then there is the ground. If the height drops below zero, the simulator puts the drone back on the surface and removes any downward speed.
+    Friction slows any sliding, using the same mu N you know from sloping-plane problems.
+- id: crash
+  say: >
+    Hit the ground faster than three metres per second, or tilted more than sixty degrees, and it counts as a crash. The rotors stop, and the flight is over.
+- id: friction_bug
+  say: >
+    Even friction held a surprise. A parked drone, in a strong wind, was creeping sideways by about two millimetres every two seconds.
+    Friction was removing its velocity at the end of each step, but by then the step had already moved it.
+    The fix is to put the position back too. Real static friction does not slow you down. It holds you still.

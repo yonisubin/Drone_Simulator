@@ -1,0 +1,53 @@
+title: Estimating the state
+beats:
+- id: goal
+  say: >
+    The first job of the firmware is to work out where it is and which way it is tilted. That best guess is called the state estimate.
+    In these shots, the solid drone is the truth, and the transparent one is what the firmware believes.
+- id: complementary
+  say: >
+    Start with tilt. We trust the gyro from moment to moment, and use the accelerometer to pull us slowly back towards the truth.
+    That is a complementary filter. The version here is named after Robert Mahony.
+- id: cross_product
+  say: >
+    It works like this. From our estimated attitude, predict which way the accelerometer should point. Compare that with where it does point.
+    The cross product of the two is a small arrow: its direction is the axis we are wrong about, and its length is how wrong we are.
+- id: correct
+  say: >
+    Then, when we add up the gyro readings, we mix in a little of that error. The estimate turns with the gyro, and leans gently towards the accelerometer.
+- id: lie
+  say: >
+    That is the textbook filter. And on a quadcopter, it fails. We commanded a roll of twenty degrees. The true angle passed twenty, and kept going, to {roll_final_naive:.1f} degrees, while the estimate still said nineteen.
+- id: lie_why
+  say: >
+    Here is why. A tilted drone accelerates sideways. And the only force on it, apart from gravity and a little drag, is thrust, which always points along its own z axis.
+    So the accelerometer always reports straight up through the propellers. It says: we are level. The filter believes it, and the controller tilts further.
+- id: lie_fix
+  say: >
+    The fix is to stop pretending that we are not accelerating. GPS gives velocity, and the change in velocity is acceleration.
+    Add that to gravity, and we can predict what the accelerometer should really read. With this one change, the same command settles at {roll_final_compensated:.1f} degrees.
+- id: bias
+  say: >
+    The same error signal can teach us the gyro's bias. If we are always being corrected in the same direction, the gyro must be off, so we slowly subtract that. But an integrator learns whatever error it sees.
+    After a big knock, it would learn the knock. So we only let it learn when the error is already under three degrees.
+- id: floor
+  say: >
+    There is a limit, though. An accelerometer with a small sideways bias gives exactly the same reading as a drone with a small tilt. No algorithm can tell them apart.
+    With our sensors that leaves about half a degree that nobody can remove. The honest thing is to test against that limit, not to hide it.
+- id: kalman_intro
+  say: >
+    For position and velocity, we use a Kalman filter, one for each axis. It keeps two things: a best guess, and how unsure it is about that guess, drawn here as a bell curve.
+- id: kalman_predict
+  say: >
+    Between measurements, it predicts. It moves the guess forward using the measured acceleration, and the bell curve spreads, because predictions get stale.
+- id: kalman_update
+  say: >
+    When a measurement arrives, it has a bell curve too. The filter combines them, leaning towards whichever is narrower. The share it gives to the measurement is the Kalman gain, K.
+    And the result is sharper than either one alone.
+- id: kalman_result
+  say: >
+    In the air, this tracks height to within ten centimetres and horizontal position to within twenty-five, even though each GPS reading is off by about twenty.
+- id: home
+  say: >
+    One last detail: positions are measured from home, the place where the drone powered up. If you take home from one noisy sample, the drone hovers in the wrong spot for the entire flight.
+    So it averages twenty GPS readings first, and refuses to take off until it is done. If you have ever waited for a drone to get a GPS lock, now you know why.

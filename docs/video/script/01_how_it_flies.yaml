@@ -1,0 +1,52 @@
+title: How a quadcopter flies
+beats:
+- id: parts
+  say: >
+    Start with the machine itself. Four propellers on four arms, seen here from above, with the red nose marking the front.
+    Each propeller throws air downward, and by Newton's third law the air pushes back up. That push is thrust.
+- id: reaction
+  say: >
+    There is a second effect. The air resists the spinning blades, so each propeller also twists the frame the opposite way.
+    That twist is called reaction torque. If all four propellers turned the same way, the whole body would spin like a top.
+    So two of them turn counter-clockwise, shown in orange, and two turn clockwise, in blue. At equal speeds, the twists cancel.
+- id: climb
+  say: >
+    Now we have four things to adjust. Speed up all four rotors together, and the drone climbs.
+- id: roll
+  say: >
+    Speed up one side and slow down the other, and it rolls.
+- id: pitch
+  say: >
+    Do the same between front and back, and it pitches.
+- id: yaw
+  say: >
+    And for the fourth, speed up one diagonal pair and slow the other. The total thrust stays the same,
+    but the reaction torques no longer cancel, so the drone turns on the spot. That is yaw.
+- id: underactuated
+  say: >
+    Notice what is missing. A body in space can move in six ways: three directions, and three rotations. We have four controls.
+    There is no control for sideways. To move sideways, the drone has to tilt, so that part of its thrust points that way.
+    This is called being underactuated, and it shapes the entire flight controller.
+- id: unstable
+  say: >
+    It also has a nastier property. Here is a perfect hover, with every motor exactly balanced.
+    Now we give the two motors on the right just two percent more command, and leave them alone.
+- id: tumble
+  say: >
+    It is gone almost at once. And we can predict that with freshman mechanics.
+- id: predict_force
+  say: >
+    Two percent more command adds about [[0.14 N|zero point one four newtons]] of thrust to each of those motors.
+    They sit [[0.159 m|sixteen centimetres]] from the centre line, so together they make a torque of
+    [[0.044 N·m|zero point zero four four newton metres]].
+- id: predict_angle
+  say: >
+    Divide by the moment of inertia, and you get an angular acceleration of [[5.4 rad/s²|five point four radians per second squared]].
+    The angle then grows as one half alpha t squared, just like a falling object.
+    Allowing for the motors to respond, that is about thirty-four degrees after half a second.
+    The simulator says {raw_tilt_0p5s:.1f}.
+- id: verdict
+  say: >
+    Nothing in the airframe pushes back. The more it tilts, the more it slides, and after one second it is nearly upside down.
+    No human can correct four motors by hand that quickly. So a quadcopter needs a computer, correcting it hundreds of times a second.
+    The rest of this video is about building that computer, and a world for it to fly in.

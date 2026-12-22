@@ -1,0 +1,20 @@
+title: The mixer
+beats:
+- id: invert
+  say: >
+    The controller now knows the thrust and the three torques it wants. But motors do not take torques. They take four numbers.
+    So the mixer uses that matrix from earlier, inverted. Wanted forces go in, and the thrust for each motor comes out.
+- id: sqrt
+  say: >
+    And because thrust grows with the square of the command, the last step is a square root. Many hobby controllers skip it, and then the drone responds differently at high and low throttle.
+    Taking the root makes it behave the same everywhere.
+- id: saturate
+  say: >
+    Sometimes the answer is impossible. A motor cannot spin backwards, and it cannot exceed its maximum. When the request does not fit, something has to give, and we choose what.
+- id: priorities
+  say: >
+    Yaw goes first. Facing the wrong way for a moment is harmless. Then total thrust is shifted: climbing slowly is harmless too. Roll and pitch are protected until the very end,
+    because if you lose those, you lose the aircraft.
+- id: knock
+  say: >
+    Here is why it matters. We hit the drone in mid-air, hard enough to tip it past thirty degrees. The motors slam into their limits, but roll and pitch keep their share, and within four seconds it is level and back in place.

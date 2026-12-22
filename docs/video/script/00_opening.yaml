@@ -1,0 +1,24 @@
+title: Opening
+beats:
+- id: hook
+  say: >
+    This drone is circling at two and a half metres per second, in a gusty wind. In a moment it is going to flip.
+    Nobody is steering it, and nothing holds it up except four spinning propellers.
+- id: four_numbers
+  say: >
+    What makes it interesting is how little control there really is. No wings, no rudder, no tail.
+    The flight computer has exactly four numbers to work with, one per motor, each between zero and one.
+    Everything you see comes out of those four numbers.
+- id: project
+  say: >
+    None of this is a recording of a real aircraft. It is a simulator, written from scratch in Python,
+    and every flight in this video was flown by it. Nothing was animated by hand to look right.
+- id: roadmap
+  say: >
+    We are going to take the whole thing apart. First, how a quadcopter flies, and how the program is organised.
+    Then the physics: rotation, motors, air and wind. Then the other half of the problem: how a small computer
+    with noisy sensors works out where it is, and keeps the machine in the air.
+- id: assume
+  say: >
+    You will need Newton's second law, torque, and some idea of what a loop in a program does.
+    Everything beyond that, we will build as we go.

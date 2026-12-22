@@ -20,3 +20,6 @@ docs/report/*.toc
 docs/report/main.pdf
 docs/report/*-SAVE-ERROR
 docs/report/build.log
+
+# Explainer video build output
+docs/video/build/

@@ -1,0 +1,9 @@
+manim
+kokoro-onnx
+soundfile
+panda3d
+bpy  # needs Python 3.13
+numpy
+pyyaml
+pillow
+matplotlib

@@ -1,0 +1,47 @@
+title: The air
+beats:
+- id: density
+  say: >
+    Thrust depends on air density, and air gets thinner as you climb. Two laws tell us how. The ideal gas law connects pressure, density and temperature.
+    And the pressure at any height has to support the weight of all the air above it.
+- id: isa
+  say: >
+    Assume the temperature falls by six and a half degrees per kilometre, combine the two, and you get the International Standard Atmosphere.
+    The simulator matches the published tables to within a fifth of a percent, up to fifteen kilometres.
+- id: altitude_effect
+  say: >
+    At a take-off site two thousand metres up, the air is eighteen percent thinner, so hovering takes about ten percent more command.
+    The flight controller is never told the altitude. It simply finds that it needs more throttle, and supplies it.
+- id: wind_profile
+  say: >
+    Wind has two parts. The steady part is slowed by the ground, so it grows with height, following a gentle power law.
+- id: gusts
+  say: >
+    The second part is gusts. A gust is random, but not completely random: if it is windy now, it will probably still be windy a tenth of a second from now.
+    So each step keeps most of the previous gust, lets it fade a little, and adds a small random kick.
+- id: gust_math
+  say: >
+    This is an [[Ornstein–Uhlenbeck|Orn-stein Oo-len-beck]] process. It has just two settings, how strong the gusts are, and how long they last, here about two seconds.
+    We measured ten minutes of simulated gusts, and the memory fades exactly as the theory says.
+- id: drag
+  say: >
+    The wind acts through drag, proportional to the square of the speed. But it is the speed relative to the air. That one subtraction is the reason wind can push you at all.
+    A drone hovering perfectly still in a breeze is, as far as drag is concerned, flying.
+- id: terminal
+  say: >
+    We can test it by dropping the drone from fifteen hundred metres with its motors off. Without drag it would speed up for ever.
+    With drag, it levels off where drag equals weight, near nineteen metres per second. The dashed line is the exact solution from calculus, and the simulation lies on top of it.
+- id: terminal_detail
+  say: >
+    Look closely, and the simulated drone then slows down very slightly. That is not a mistake. It is falling into thicker air.
+- id: lean
+  say: >
+    And here is drag in ordinary flight. To stay in one place in a wind, the drone must lean into it, so that the sideways part of its thrust cancels the drag.
+- id: ground_effect
+  say: >
+    Close to the ground there is one more effect. The downwash has nowhere to go, and the rotors get extra lift. It is strong within a few centimetres, and gone by about a metre.
+    Drones really do float on this cushion as they land.
+- id: battery
+  say: >
+    Finally, an optional battery. As it drains, its voltage sags, and the motors lose top speed. On a small test pack, the controller had to raise the throttle
+    from {battery_cmd_start:.0f} to {battery_cmd_end:.0f} percent, just to stay in the air. It knows nothing about batteries. It only notices that it is sinking.

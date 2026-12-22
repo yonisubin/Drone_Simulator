@@ -1,0 +1,45 @@
+title: Describing orientation
+beats:
+- id: two_frames
+  say: >
+    Before we can write any physics, we need to say which way the drone is pointing. We use two sets of axes.
+    The world frame is fixed to the ground: x points east, y north, and z up. The body frame is bolted to the drone:
+    x forward, y left, z up through the propellers.
+- id: why_both
+  say: >
+    We need both. Gravity is simple in the world frame: always straight down. Thrust is simple in the body frame:
+    always along the drone's own z axis. To add them together, we have to translate from one frame to the other.
+- id: matrix
+  say: >
+    The translator is a rotation matrix, R. Its three columns are the drone's forward, left and up directions, written in world coordinates.
+    Multiply a body vector by R, and you get the same arrow described in the world. To go back, use the transpose.
+- id: euler
+  say: >
+    Nine numbers is a lot for an orientation. People prefer three: yaw, then pitch, then roll. These are Euler angles,
+    and they are perfect for a display. One surprise with our axes: positive pitch means nose down. That follows from the right-hand rule, with y pointing left.
+- id: gimbal
+  say: >
+    But they break. Pitch the nose straight down, by ninety degrees, and the yaw axis and the roll axis line up.
+    Two of your three controls now do the same thing, and one direction of rotation has vanished. This is gimbal lock.
+- id: wrap
+  say: >
+    They also wrap around. One hundred and seventy nine degrees and minus one hundred and seventy nine are only two degrees apart,
+    but the average of those numbers is zero. An early version of our replay tool did exactly this in the middle of a flip,
+    and for one frame the drone swung the wrong way round.
+- id: axis_angle
+  say: >
+    The cure starts with a fact due to Euler himself: any orientation can be reached with a single turn, by some angle alpha, about some axis n.
+- id: quaternion
+  say: >
+    A quaternion packs that into four numbers. The first is the cosine of half the angle.
+    The other three are the axis, scaled by the sine of half the angle. Their squares always add to one.
+- id: why_quat
+  say: >
+    There is no gimbal lock, and no wrapping, anywhere. Two rotations combine with one multiplication.
+    And if you ask how far one attitude is from another, a quaternion gives you the axis and the angle of the shortest turn between them,
+    which is exactly what a controller wants to know.
+- id: kinematics
+  say: >
+    One more formula, and we can move. If the body is turning with angular velocity omega, this is how the quaternion changes with time.
+    Think of it as the rotational version of: the rate of change of position is velocity.
+    So the simulator uses quaternions everywhere, and converts to angles only when a person needs to read them.

@@ -1,0 +1,30 @@
+title: Flying it
+beats:
+- id: states
+  say: >
+    Around all of this is a small state machine. Disarmed, landed, flying. Take-off is easy to spot, because the pilot asks for it. Landing is subtler, because nothing senses the ground.
+    So the firmware looks for a clue: I am trying to go down, I am not moving, and I am hardly using any thrust. If that lasts for half a second, there must be something underneath me.
+- id: modes
+  say: >
+    By keyboard, you get three modes. In raw mode, each key drives one motor, and you will crash, as we did. In angle mode, the keys set the tilt, and the drone levels itself when you let go,
+    but it still drifts with the wind. In position mode, letting go means stop, and stay there.
+- id: missions
+  say: >
+    Or you can write a mission, as a short list of steps. Arm, take off, go to a point, fly a circle, land. The mission runner passes each step to the flight controller,
+    and moves on when the drone's own estimate says it is finished.
+- id: mission_fly
+  say: >
+    This is the demonstration mission, in wind and gusts. Take-off. Ten metres east. A turn to face north. Then the circle.
+- id: flip_intro
+  say: >
+    Then comes the flip. First, a short boost to gain some upward speed. Then the controller stops holding any angle, and just commands seven hundred and twenty degrees per second of roll, with the thrust cut low so it does not drive itself into the ground.
+- id: flip_catch
+  say: >
+    Forty degrees before the turn is complete, position hold takes over and catches it. The whole manoeuvre costs {flip_height_loss:.1f} metres of height. And notice that this would be hopeless with Euler angles.
+- id: mission_end
+  say: >
+    Then it flies home and lands, after {demo_mission_time:.0f} seconds, within half a metre of where it started.
+- id: tools
+  say: >
+    Around the simulator there are tools for asking questions. You can change the wind, the gains, or the health of a motor while it flies. Every flight can be recorded, plotted and replayed.
+    And missions can run with no graphics at all, faster than real time, which makes them good automatic tests.
