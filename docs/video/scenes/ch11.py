@@ -71,7 +71,7 @@ class Ch(Chapter):
 
         with self.beat("missions"):
             self.cut()
-            y = code(["steps:", "  - arm", "  - takeoff: {altitude: 5}", "  - goto: {position: [10, 0, 5]}", "  - circle: {center: [0, 0, 6], radius: 5}", "  - land"], 21, gap=.62).move_to([-3.2, .4, 0])
+            y = code(["steps:", "  - arm", "  - takeoff: {altitude: 5}", "  - goto: {position: [10, 0, 5]}", "  - circle: {center: [0, 0, 6], radius: 5}", "  - land"], 19, gap=.62).move_to([-3.05, .4, 0])
             fr = SurroundingRectangle(y, color=MUTED, buff=.35, corner_radius=.12, stroke_width=2)
             self.play(FadeIn(fr), FadeIn(y[0]), run_time=.4)
             for m, cue in zip(y[1:], ("Arm", "take off", "go to a point", "fly a circle", "land.")):
@@ -119,7 +119,7 @@ class Ch(Chapter):
             bg = RoundedRectangle(width=5.6, height=4.1, corner_radius=.15, stroke_width=0, fill_color=BG, fill_opacity=.85).move_to([-4.3, -1.65, 0])
             self.play(FadeIn(bg), FadeIn(p), run_time=.3)
             self.play(Create(p.curve(t[k] - 28.3, demo["pos"][k, 2], BLUE, width=6)), FadeIn(T(f"cost: {RESULTS['flip_height_loss']:.1f} m", 24, YELLOW, weight="BOLD").move_to(p.p(2.2, 6.7))), run_time=1.0)
-            self.say("hopeless with")
+            self.say("And notice")
             self.play(FadeIn(tag("the attitude is a quaternion all the way round", GREEN, 24).move_to([3.4, 2.9, 0])), run_time=.4)
 
         with self.beat("mission_end"):
