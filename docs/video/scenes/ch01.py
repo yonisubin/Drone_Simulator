@@ -1,29 +1,6 @@
 from style import *
 
 
-def flight(name):
-    return dict(np.load(FLIGHTS / f"{name}.npz"))
-
-
-class QuadIcon(VGroup):
-    """Top view, nose to the right. Rotor order as in the config: FR, RL, FL, RR."""
-    POS = np.array([[1, -1, 0], [-1, 1, 0], [1, 1, 0], [-1, -1, 0]])
-
-    def __init__(self, s=1.0):
-        super().__init__()
-        arms = VGroup(*[Line(ORIGIN, p * s, color="#c94a42" if p[0] > 0 else "#667388", stroke_width=9) for p in self.POS])
-        body = RoundedRectangle(width=.9 * s, height=.6 * s, corner_radius=.12 * s, fill_color="#39455a", fill_opacity=1, stroke_width=0)
-        nose = Rectangle(width=.15 * s, height=.25 * s, fill_color=RED, fill_opacity=1, stroke_width=0).move_to([.52 * s, 0, 0])
-        self.rotors = VGroup(*[Circle(radius=.62 * s, color=CCW_C if i < 2 else CW_C, fill_opacity=.35, stroke_width=2).move_to(p * s)
-                               for i, p in enumerate(self.POS)])
-        self.add(arms, self.rotors, body, nose)
-
-    def power(self, levels):
-        """Animations that brighten faster rotors and dim slower ones."""
-        return [r.animate.set_fill(opacity=o).scale(k) for r, (o, k) in
-                zip(self.rotors, [(.85, 1.12) if v > 0 else (.10, .88) if v < 0 else (.35, 1.0) for v in levels])]
-
-
 class Ch(Chapter):
     name = "01_how_it_flies"
 

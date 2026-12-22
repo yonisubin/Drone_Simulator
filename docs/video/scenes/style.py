@@ -8,6 +8,7 @@ drawn behind the Manim objects, frame-locked to the same clock.
 from __future__ import annotations
 
 import sys
+from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from manim import *  # noqa: F401,F403
 from manim import MathTex, Scene, Text, VGroup, VMobject, config
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common import CLIPS, FLIGHTS, FPS, HEIGHT, RESULTS, WIDTH, load_chapter, load_timing  # noqa: E402,F401
+from common import CLIPS, FLIGHTS, FPS, HEIGHT, RESULTS, ROOT, WIDTH, load_chapter, load_timing  # noqa: E402,F401
 
 BG = "#0e131c"
 INK, MUTED, FAINT = "#f2f4f8", "#9aa7ba", "#2c3a50"
@@ -124,6 +125,71 @@ class Plot(VGroup):
         return self.axes.c2p(x, y)
 
 
+def flight(name):
+    return dict(np.load(FLIGHTS / f"{name}.npz"))
+
+
+class QuadIcon(VGroup):
+    """Top view, nose to the right. Rotor order as in the config: FR, RL, FL, RR."""
+    POS = np.array([[1, -1, 0], [-1, 1, 0], [1, 1, 0], [-1, -1, 0]])
+
+    def __init__(self, s=1.0):
+        super().__init__()
+        arms = VGroup(*[Line(ORIGIN, p * s, color="#c94a42" if p[0] > 0 else "#667388", stroke_width=9) for p in self.POS])
+        body = RoundedRectangle(width=.9 * s, height=.6 * s, corner_radius=.12 * s, fill_color="#39455a", fill_opacity=1, stroke_width=0)
+        nose = Rectangle(width=.15 * s, height=.25 * s, fill_color=RED, fill_opacity=1, stroke_width=0).move_to([.52 * s, 0, 0])
+        self.rotors = VGroup(*[Circle(radius=.62 * s, color=CCW_C if i < 2 else CW_C, fill_opacity=.35, stroke_width=2).move_to(p * s)
+                               for i, p in enumerate(self.POS)])
+        self.add(arms, self.rotors, body, nose)
+
+    def power(self, levels):
+        """Animations that brighten faster rotors and dim slower ones."""
+        return [r.animate.set_fill(opacity=o).scale(k) for r, (o, k) in
+                zip(self.rotors, [(.85, 1.12) if v > 0 else (.10, .88) if v < 0 else (.35, 1.0) for v in levels])]
+
+
+class SideQuad(VGroup):
+    """Side view, nose to the right; tilt with rotate() about its centre. self.up is the thrust direction."""
+
+    def __init__(self, s=1.0, tilt=0.0):
+        super().__init__()
+        arm = Line([-s, 0, 0], [s, 0, 0], color="#8b97ab", stroke_width=9 * s)
+        body = RoundedRectangle(width=.8 * s, height=.34 * s, corner_radius=.1 * s, fill_color="#39455a", fill_opacity=1, stroke_width=0)
+        nose = Rectangle(width=.12 * s, height=.2 * s, fill_color=RED, fill_opacity=1, stroke_width=0).move_to([.44 * s, 0, 0])
+        rot = VGroup(*[VGroup(Line([x, 0, 0], [x, .22 * s, 0], color="#8b97ab", stroke_width=6 * s),
+                              Ellipse(width=.95 * s, height=.1 * s, color=c, fill_opacity=.5, stroke_width=1.5).move_to([x, .24 * s, 0]))
+                       for x, c in ((-s, CCW_C), (s, CW_C))])
+        skid = VGroup(Line([-.35 * s, -.16 * s, 0], [-.42 * s, -.4 * s, 0]), Line([.35 * s, -.16 * s, 0], [.42 * s, -.4 * s, 0]),
+                      Line([-.6 * s, -.4 * s, 0], [.6 * s, -.4 * s, 0])).set_stroke("#8b97ab", 4 * s)
+        self.add(arm, skid, body, nose, rot)
+        self.hub = body
+        if tilt:
+            self.rotate(-tilt, about_point=ORIGIN)                 # positive tilt lowers the nose
+
+
+def code(rows, size=24, color=INK, gap=.46):
+    """Monospaced lines; a row may be (text, colour). Leading spaces indent."""
+    g = VGroup()
+    for i, r in enumerate(rows):
+        text, c = r if isinstance(r, tuple) else (r, color)
+        pad = len(text) - len(text.lstrip())
+        if not text.strip():
+            continue
+        ref = Text("0", font="DejaVu Sans Mono", font_size=size)
+        m = Text(text.strip(), font="DejaVu Sans Mono", font_size=size, color=c)
+        drop = .22 * ref.height if any(ch in "gjpqy_,()[]{}" for ch in text) else 0
+        m.move_to([pad * ref.width * 1.22, -i * gap - drop, 0], aligned_edge=DOWN + LEFT)
+        g.add(m)
+    return g
+
+
+def vec(a, b, color=INK, width=7, tip=.24):
+    """Arrow with a fixed tip size, from point a to point b."""
+    a, b = np.array(a, float), np.array(b, float)
+    return Arrow(a, b, buff=0, color=color, stroke_width=width, tip_length=min(tip, .5 * np.linalg.norm(b - a)), max_stroke_width_to_length_ratio=50,
+                 max_tip_length_to_length_ratio=.6)
+
+
 class Clip:
     """A rendered drone clip pasted behind the Manim objects at pixel (x, y)."""
 
@@ -132,7 +198,7 @@ class Clip:
         self.t0 = scene.renderer.time
         if config.frame_rate < 10 and not (CLIPS / f"{name}.npz").exists():   # preview before the footage exists
             self.frames, self.frame, self.index = iter(()), np.full((HEIGHT - y, WIDTH - x, 3), 40, np.uint8), 0
-            self.tracks = {k: np.full((9999, 2), 540.0) for k in ("center", "nose", "rotor1", "rotor2", "rotor3", "rotor4")}
+            self.tracks = defaultdict(lambda: np.full((9999, 2), 540.0), center=np.full((9999, 2), 540.0))
         else:
             self._open(name)
         self.count = len(self.tracks["center"])
@@ -220,6 +286,10 @@ class Chapter(Scene):
         self._clips = [c for c in self._clips if c.draw(canvas)]
         self.camera.background = canvas
 
+    def flown(self, clip, t0=0.0, speed=1.0):
+        """Function giving the flight time shown by a clip right now (t0 and speed as in shots.py)."""
+        return lambda: t0 + speed * (self.renderer.time - clip.t0)
+
     def clip(self, name, x=0, y=0, fade=0.5) -> Clip:
         c = Clip(self, name, x, y, fade)
         self._clips.append(c)
@@ -276,6 +346,21 @@ class Chapter(Scene):
             m.clear_updaters()
         if gone:
             self.play(*[FadeOut(m) for m in gone], run_time=run_time)
+
+    def cut(self, run_time=0.35, keep=()):
+        """End the footage and clear the screen, except the chapter heading."""
+        for c in self._clips:
+            c.stop(run_time)
+        self.clear_all(run_time, keep=(self._heading, *keep))
+
+    def rows(self, items, cues, x=-6.4, y=1.6, gap=.75, size=28, color=INK, run_time=.45):
+        """Show left-aligned lines one by one, each when the voice reaches its cue (None = straight away)."""
+        g = lines(items, size, gap, color).shift([x, y, 0])
+        for m, cue in zip(g, cues):
+            if cue:
+                self.say(cue)
+            self.play(FadeIn(m, shift=RIGHT * .15), run_time=run_time)
+        return g
 
     def finish(self):
         assert self.used == [b["id"] for b in self.data["beats"]], "some beats were never shown"

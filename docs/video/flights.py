@@ -22,7 +22,8 @@ from dronesim.control.mission import Circle, MissionRunner, load_mission, missio
 from dronesim.firmware.estimator import Estimator  # noqa: E402
 from dronesim.firmware.flight_controller import FlightController, Setpoint  # noqa: E402
 from dronesim.firmware.params import firmware_params  # noqa: E402
-from dronesim.math3d import quat_from_euler  # noqa: E402
+from dronesim.math3d import quat_from_axis_angle, quat_from_euler, quat_to_euler  # noqa: E402
+from dronesim.physics.environment import Environment  # noqa: E402
 from dronesim.physics.rigid_body import RigidBody, RigidBodyState  # noqa: E402
 from dronesim.sim import Simulation, TimedCommandSequence  # noqa: E402
 
@@ -299,8 +300,147 @@ def sensors():
     return {k: np.array(v) for k, v in out.items()}
 
 
+# --- illustrations: attitudes chosen by hand to explain rotations, always labelled as such ------
+def ease(t, a, b):
+    x = np.clip((t - a) / (b - a), 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+def _pose(seconds, quat_of, **extra):
+    t = np.arange(0, seconds, 0.01)
+    n = len(t)
+    d = {"t": t, "pos": np.tile([0, 0, 3.0], (n, 1)), "quat": np.array([quat_of(x) for x in t]), "rotor": np.full((n, 4), 700.0),
+         "thrust": np.full((n, 4), 2.45), "cmd": np.full((n, 4), 0.7), "step": np.array([""] * n),
+         "est_pos": np.full((n, 3), np.nan), "est_quat": np.full((n, 4), np.nan)}
+    for k in ("vel", "omega", "wind"):
+        d[k] = np.zeros((n, 3))
+    return d | {k: np.array([f(x) for x in t]) for k, f in extra.items()}
+
+
+def _pose_euler(seconds, angles):
+    """angles(t) -> roll, pitch, yaw in degrees"""
+    return _pose(seconds, lambda t: quat_from_euler(*np.radians(angles(t))), euler=lambda t: np.array(angles(t), float))
+
+
+def pose_frames():
+    return _pose_euler(42, lambda t: (22 * ease(t, 7, 11) * np.sin(.42 * t), 16 * ease(t, 7, 11) * np.sin(.31 * t + 1), 45 * ease(t, 7, 11) * np.sin(.23 * t)))
+
+
+def pose_euler():
+    back = lambda t: 1 - ease(t, 10.0, 11.0)
+    return _pose_euler(22, lambda t: (32 * ease(t, 7.6, 8.6) * back(t), 26 * ease(t, 6.3, 7.3) * back(t) + 30 * ease(t, 13.0, 14.0), 45 * ease(t, 5, 6) * back(t)))
+
+
+def pose_gimbal():
+    swing = lambda t, a: np.sin(np.pi * 2 * np.clip((t - a) / 2.6, 0, 1))
+    return _pose_euler(17, lambda t: (55 * swing(t, 9.8), 90 * ease(t, 2.0, 4.5), 55 * swing(t, 6.6)))
+
+
+def pose_axis():
+    n = np.array([1.0, -0.6, 1.4]); n /= np.linalg.norm(n)
+    alpha = lambda t: 120 * ease(t, 3, 8) + 100 * ease(t, 13, 17) - 160 * ease(t, 19, 22)
+    return _pose(26, lambda t: quat_from_axis_angle(n, np.radians(alpha(t))), alpha=alpha, axis=lambda t: n)
+
+
+def _flip_wrap(interpolate):
+    """The demo flip as recorded at 50 Hz, replayed between samples, where roll wraps at 180 degrees."""
+    d = dict(np.load(FLIGHTS / "demo.npz"))
+    e = np.array([quat_to_euler(q) for q in d["quat"]])
+    k = int(np.argmax((d["step"] == "flip") & (np.abs(np.roll(e[:, 0], -2) - e[:, 0]) > np.pi)))
+    idx = np.arange(k - 12, k + 14, 2)
+    t = np.arange(d["t"][idx[0]], d["t"][idx[-1]] - 1e-6, 0.0005)
+    out = {q: np.array([np.interp(t, d["t"][idx], c) for c in d[q][idx].T]).T for q in ("pos", "vel", "omega", "rotor", "thrust", "cmd", "wind")}
+    i = np.clip(np.searchsorted(d["t"][idx], t, side="right") - 1, 0, len(idx) - 2)
+    f = (t - d["t"][idx][i]) / 0.02
+    out["quat"] = np.array([interpolate(d["quat"][idx], e[idx], a, b) for a, b in zip(i, f)])
+    out["t"], out["step"] = t - t[0], np.array([""] * len(t))
+    out["est_pos"], out["est_quat"] = np.full((len(t), 3), np.nan), np.full((len(t), 4), np.nan)
+    return out
+
+
+def flip_euler():
+    return _flip_wrap(lambda q, e, i, f: quat_from_euler(*((1 - f) * e[i] + f * e[i + 1])))
+
+
+def flip_quat():
+    def blend(q, e, i, f):
+        b = q[i + 1] if q[i] @ q[i + 1] >= 0 else -q[i + 1]
+        m = (1 - f) * q[i] + f * b
+        return m / np.linalg.norm(m)
+    return _flip_wrap(blend)
+
+
+# --- data for graphs, taken from the report's own figure code ------------------------------------
+def integrators():
+    """Relative energy error of the torque-free tumble, RK4 against explicit Euler, as in the report."""
+    inertia = np.array(CFG.frame.inertia)
+    body = RigidBody(CFG.frame, CFG.ground, CFG.sim.gravity, RigidBodyState(position=np.array([0, 0, 1e6]), omega=np.array([3.0, -2.0, 5.0])))
+    up, zero = np.array([0, 0, CFG.frame.mass * CFG.sim.gravity]), np.zeros(3)
+    energy = lambda w: 0.5 * w @ (inertia * w)
+    e0, x, rows = energy(body.state.omega), body.state.pack(), []
+    for k in range(20000):
+        body.step(1e-3, force_world=up)
+        x = x + 1e-3 * body._derivative(x, zero, zero, up)
+        x[6:10] /= np.linalg.norm(x[6:10])
+        if k % 50 == 49:
+            rows.append(((k + 1) * 1e-3, abs(energy(body.state.omega) / e0 - 1), abs(energy(x[10:13]) / e0 - 1)))
+    t, rk4, euler = np.array(rows).T
+    return {"t": t, "rk4": rk4, "euler": euler}
+
+
+def gusts():
+    cfg = flight_config(gusts=2.0)
+    env = Environment(cfg.environment, cfg.aero, CFG.sim.gravity)
+    g = np.empty((60000, 3))
+    for i in range(len(g)):
+        env.wind.update(0.01); g[i] = env.wind.gust
+    x = g[:, 0] - g[:, 0].mean()
+    lags = np.arange(0, 800, 8)
+    ac = np.array([x[:len(x) - k] @ x[k:] / ((len(x) - k) * x.var()) for k in lags])
+    return {"t": np.arange(6000) * 0.01, "g": g[:6000], "lag": lags * 0.01, "ac": ac, "tau": np.array(cfg.environment.wind.gust_timescale)}
+
+
+def bias():
+    """Gyro-bias error after a 15 degree knock: original learning rule against the gated one."""
+    sys.path.insert(0, str(ROOT / "docs/report/figures"))
+    import make_figures as mf
+    t, old, _, _ = mf.bias_run(0.02, False)
+    _, new, _, _ = mf.bias_run(CFG.firmware.estimator.attitude_ki, True)
+    return {"t": t[::20], "old": np.degrees(old[::20]), "new": np.degrees(new[::20])}
+
+
+def battery():
+    cfg = replace(flight_config(), battery=replace(CFG.battery, enabled=True, capacity_mah=300))
+    fc = FlightController(firmware_params(cfg))
+    sim = Simulation(cfg, fc)
+    fc.arm()
+    fc.setpoint = hold_position(z=3.0)
+    rows = []
+    while sim.time < 120:
+        sim.run_for(0.5)
+        rows.append((sim.time, sim.world.drone.battery.voltage, fc.motor_command.mean() * 100, sim.world.drone.state.position[2]))
+    t, volts, cmd, z = np.array(rows)[np.array(rows)[:, 0] >= 8.0].T
+    return {"t": t, "volts": volts, "cmd": cmd, "z": z}
+
+
+def home():
+    """The first GPS readings after power-up, on the ground, and the home position made from them."""
+    sim, fc = flight_sim()
+    gps, tick = [], fc.tick
+
+    def spy(t, dt, readings):
+        if readings.gps_position is not None:
+            gps.append(readings.gps_position)
+        return tick(t, dt, readings)
+    fc.tick = spy
+    fc.arm()
+    sim.run_for(2.5)
+    return {"gps": np.array(gps)}
+
+
 SCENARIOS = [raw_tumble, climb, roll, pitch, yaw, tilt, demo, torque_free, touch, crash, free_fall, wind_step, low_hover,
-             roll_naive, roll_fixed, circle_ff, circle_noff, knock, weak_old, weak_new, hover, sensors]
+             roll_naive, roll_fixed, circle_ff, circle_noff, knock, weak_old, weak_new, hover, sensors,
+             pose_frames, pose_euler, pose_gimbal, pose_axis, flip_euler, flip_quat, integrators, gusts, bias, battery, home]
 
 
 def main():
@@ -309,7 +449,7 @@ def main():
         if not wanted or fn.__name__ in wanted:
             d = fn()
             np.savez_compressed(FLIGHTS / f"{fn.__name__}.npz", **d)
-            print(f"{fn.__name__:14s} {d['t'][-1]:6.1f} s, max height {d['pos'][:, 2].max():.1f} m", flush=True)
+            print(f"{fn.__name__:14s} " + (f"{d['t'][-1]:6.1f} s, max height {d['pos'][:, 2].max():.1f} m" if "pos" in d else "data"), flush=True)
 
 
 if __name__ == "__main__":

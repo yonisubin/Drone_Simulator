@@ -1,10 +1,6 @@
 from style import *
 
 
-def flight(name):
-    return dict(np.load(FLIGHTS / f"{name}.npz"))
-
-
 class Ch(Chapter):
     name = "00_opening"
 

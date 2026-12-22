@@ -69,6 +69,9 @@ class Shot:
     ghost: str | None = None            # "est": translucent drone at the controller's estimate
     ground: bool = True
     wind: bool = False                  # streaks carried by the recorded wind
+    air: bool = False                   # streaks show the air as the drone feels it, for falls without a floor
+    drag_gain: float = 1.0              # exaggeration of the drag arrow
+    vectors: tuple[str, ...] = ()       # extra arrows from VECTORS below; their tips are tracked as "tip_<name>"
     marks: dict = field(default_factory=dict)   # extra body-frame points to track
 
     def time(self, tau: float) -> float:
@@ -146,6 +149,16 @@ void main() {
   color = vec4(c, base.a);
 }"""
 
+_X, _Y, _Z = (0.94, 0.33, 0.31), (0.18, 0.82, 0.55), (0.31, 0.62, 0.96)
+_CORNER = np.array([-0.72, -0.1, -0.5])    # where the world axes are drawn, relative to the drone
+# name: colour, tail offset, vector(flight, t, R) in world axes and metres on screen
+VECTORS = {
+    **{f"body_{n}": (c, np.zeros(3), lambda f, t, r, i=i: r[:, i] * 0.55) for i, (n, c) in enumerate(zip("xyz", (_X, _Y, _Z)))},
+    **{f"world_{n}": (c, _CORNER, lambda f, t, r, i=i: np.eye(3)[i] * 0.4) for i, (n, c) in enumerate(zip("xyz", (_X, _Y, _Z)))},
+    "omega": ((0.95, 0.72, 0.15), np.zeros(3), lambda f, t, r: r @ f.at("omega", t) * 0.085),
+    "momentum": ((0.31, 0.62, 0.96), np.zeros(3), lambda f, t, r: r @ (np.array(load_config().frame.inertia) * f.at("omega", t)) / 0.0149 * 0.11),
+    "axis": ((0.95, 0.72, 0.15), np.zeros(3), lambda f, t, r: f.d["axis"][0] * 0.75),
+}
 VEC_COLORS = {"thrust": (0.18, 0.82, 0.55), "sum": (0.18, 0.82, 0.55), "weight": (0.96, 0.42, 0.28), "drag": (0.95, 0.72, 0.15)}
 
 
@@ -280,6 +293,7 @@ class Renderer:
             g.hide(c.BitMask32.bit(5))      # the floor casts no shadow; drawing it into the shadow map is slow
         thrust = [self.arrow(VEC_COLORS["thrust"]) for _ in range(4)] if "thrust" in shot.arrows else []
         single = {k: self.arrow(VEC_COLORS[k]) for k in ("sum", "weight", "drag") if k in shot.arrows}
+        extra = {k: self.arrow(VECTORS[k][0]) for k in shot.vectors}
         trail = streaks = None
         rng = np.random.default_rng(3)
         seeds = rng.uniform([-6, -6, -2.0], [6, 6, 2.6], (70, 3))
@@ -302,7 +316,12 @@ class Renderer:
                 self.set_arrow(single["weight"], drawn, np.array([0, 0, -9.81]) * shot.arrow_scale, 1.5)
             if "drag" in single:
                 rel = flight.at("vel", t) - flight.at("wind", t)
-                self.set_arrow(single["drag"], drawn, -0.5 * 1.225 * 0.05 * np.linalg.norm(rel) * rel * shot.arrow_scale, 1.5)
+                self.set_arrow(single["drag"], drawn, -0.5 * 1.225 * 0.05 * np.linalg.norm(rel) * rel * shot.arrow_scale * shot.drag_gain, 1.5)
+            tips = {}
+            for k, a in extra.items():
+                vec = VECTORS[k][2](flight, t, rot)
+                self.set_arrow(a, drawn + VECTORS[k][1], vec, 1.3)
+                tips[f"tip_{k}"] = (drawn + VECTORS[k][1] + vec * (1 + 0.09 / max(np.linalg.norm(vec), 1e-6)))
             eye, target = shot.cam(shot, tau)
             b.camera.setPos(*map(float, eye)); b.camera.lookAt(c.Point3(*map(float, target)), c.Vec3(0, 0, 1))
             if trail: trail.removeNode(); trail = None
@@ -310,12 +329,14 @@ class Renderer:
                 trail = self.ribbon([[flight.at("pos", s) + (drawn - pos) for s in np.linspace(max(t - shot.trail, flight.t[0]), t, max(140, int(25 * shot.trail)))]],
                                     eye, (1.0, .78, .25), 0.0016)
             if streaks: streaks.removeNode(); streaks = None
-            if shot.wind:
+            if shot.wind or shot.air:
                 w = flight.at("wind", t)
                 self.wind_shift = getattr(self, "wind_shift", np.zeros(3)) + w / FPS
+                if shot.air:                             # length follows airspeed, but gently, so it stays readable
+                    w = w - flight.at("vel", t); w = w / (1 + np.linalg.norm(w) / 8)
                 box, lo = np.array([12, 12, 4.6]), np.array([-6, -6, -2.0])
                 p = (seeds + self.wind_shift - lo - target) % box + lo + target
-                streaks = self.ribbon([[q - w * .14, q] for q in p if q[2] > .05], eye, (.55, .78, 1.0), 0.0011, .55)
+                streaks = self.ribbon([[q - w * .14, q] for q in p if q[2] > .05 or shot.air], eye, (.55, .78, 1.0), 0.0011, .55)
             self.light.setPos(*map(float, pos + self.sun * 40)); self.light.lookAt(c.Point3(*map(float, pos)))
             focus = np.array([target[0], target[1], 0])
             self.root.setShaderInputs(eye=c.Vec3(*map(float, eye)), focus=c.Vec3(*map(float, focus)),
@@ -324,7 +345,7 @@ class Renderer:
             img = np.frombuffer(self.tex.getRamImageAs("RGB"), np.uint8).reshape(shot.size[1], shot.size[0], 3)[::-1]
             points = {"center": np.zeros(3), "nose": np.array([.10, 0, 0]), **{f"rotor{i + 1}": h for i, h in enumerate(self.hubs)},
                       **{k: np.asarray(v, float) for k, v in shot.marks.items()}}
-            yield img, {k: self.pixel(drawn + rot @ p) for k, p in points.items()}
+            yield img, {k: self.pixel(drawn + rot @ p) for k, p in points.items()} | {k: self.pixel(v) for k, v in tips.items()}
 
     def pixel(self, world):
         c = self.core
