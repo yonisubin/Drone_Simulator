@@ -34,6 +34,11 @@ motor's commanded speed (faint) and actual speed (bright), making the motor lag 
 \paragraph{Time control.} Pause, slow motion (down to \(1/16\)) and fast-forward (up to
 \(8\times\)) act on the simulation accumulator (\cref{sec:arch-loop}), so the physics is unaffected.
 
+\paragraph{Fleet view.} For a fleet the viewer draws every drone in its own colour with a name label
+and trail, and paints the pads, work areas and markers on the ground. The camera frames the whole
+group or follows one drone. A panel lists each drone's phase and its role's progress, together with
+the speed the simulation actually achieves relative to real time.
+
 % ==================================================================================================
 \section{Live tuning and fault injection}\label{sec:tooling-tuning}
 
@@ -80,4 +85,6 @@ replayed frames.
 Any mission can be flown without graphics as fast as the processor allows. The headless runner
 prints a log of each step's completion or timeout, writes the telemetry file and returns an exit
 status (0 complete, 1 crashed or timed out, 2 invalid mission file), so missions can serve as
-automated regression tests or be run in batches.
+automated regression tests or be run in batches. Fleets run headless in the same way; they print one
+result line per drone and write one telemetry file each, and every such file can be plotted or replayed
+on its own.

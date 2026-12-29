@@ -89,6 +89,7 @@ Cascaded P/PID control & geometric or model-predictive control & standard, trans
 Mixer in physical units & linear command-space mixing & linear plant at every throttle \tabularnewline
 Saturation priority roll/pitch \(>\) yaw \(>\) collective & uniform scaling & attitude authority is what keeps the vehicle upright \tabularnewline
 Missions judged on the estimate & judged on truth & a companion computer cannot see the truth \tabularnewline
+Fleet separation by plan & reactive avoidance & conflicts removed before take-off; easy to verify \tabularnewline
 Python & C++ & readability and iteration speed; adequate performance \tabularnewline
 \bottomrule
 \end{tabularx}
@@ -115,8 +116,16 @@ The simulator is deliberately simplified in several respects:
   \item \textbf{The flight controller} cannot fly with a failed motor; that requires a dedicated
         reduced-actuation strategy that sacrifices yaw control \cite{mueller2014stability}.
   \item \textbf{Missions} are fixed step lists built before take-off and cannot branch on live data.
-  \item \textbf{Performance} is limited by Python to roughly 2.4 times real time headless --- ample for
-        interactive use, but far from a compiled simulator.
+        Fleet missions go slightly further: drones wait for each other, and a search ends early once it
+        has found what it was looking for.
+  \item \textbf{Fleets} have no rotor wash between drones, so flying directly beneath another drone is
+        easier here than in reality. Nothing avoids a drone that has left its plan, and drones falling
+        after a loss are not checked against those below. The coordinator's link to the drones is perfect
+        and immediate.
+  \item \textbf{Payloads} are idealised: the camera sees a perfect circle whatever the drone's tilt, the
+        radio has a fixed range, and markers do not move.
+  \item \textbf{Performance} is limited by Python (\cref{sec:res-performance}) --- ample for interactive use with up
+        to eight drones, but far from a compiled simulator.
 \end{itemize}
 
 % ==================================================================================================

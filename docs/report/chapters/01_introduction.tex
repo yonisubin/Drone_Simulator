@@ -52,6 +52,12 @@ The objectives were set at the start of the project (see the development plan,
         behave correctly (\cref{ch:results}).
 \end{enumerate}
 
+A further objective was added once these were met:
+\begin{enumerate}[label=\textbf{O\arabic*},start=7]
+  \item \textbf{Fleets.} Fly several drones at once under one controller, in selectable formations and
+        with a configurable task for each drone (\cref{ch:fleets}).
+\end{enumerate}
+
 \section{Scope}
 
 The simulator targets a single, representative vehicle: a \(1\unit{kg}\) quadcopter on a
@@ -76,6 +82,8 @@ The main contributions of the project are:
         compensation and gated bias learning, per-axis Kalman navigation filters, a quaternion
         cascaded controller with feed-forward, a physically based mixer with saturation priorities,
         flight-state logic, three manual flight modes and a mission engine (\cref{ch:firmware}).
+  \item A fleet layer that flies up to eight complete drones with one coordinator, in six formations
+        and four roles, with separation guaranteed by the flight plan (\cref{ch:fleets}).
   \item A set of engineering findings, each discovered by a failing test and explained physically,
         that are instructive in their own right (\cref{sec:discussion-findings}).
   \item Tooling for learning and analysis: live tuning, fault injection, telemetry, plotting and
@@ -90,8 +98,9 @@ atmosphere, stochastic wind models, inertial sensors, state estimation and feedb
 \Cref{ch:method} sets out the requirements and the staged, test-driven methodology.
 \Cref{ch:architecture} describes the software architecture and the reasoning behind it.
 \Cref{ch:physics} derives and explains every physical model, and \cref{ch:firmware} does the same
-for the flight-control firmware. \Cref{ch:tooling} covers visualisation and the analysis tools.
+for the flight-control firmware. \Cref{ch:fleets} explains how several drones fly together: the
+formations, the course of a fleet mission and the roles. \Cref{ch:tooling} covers visualisation and the analysis tools.
 \Cref{ch:results} presents the verification strategy and quantitative results.
 \Cref{ch:discussion} discusses the engineering decisions, the defects found and the limitations,
 and \cref{ch:conclusion} concludes and proposes further work. The appendices give the full
-parameter set, the mission file format and the command-line interface.
+parameter set, the mission and fleet file formats and the command-line interface.

@@ -20,6 +20,7 @@ F3 & The user can set each motor's speed from the keyboard (``raw'' control). & 
 F4 & The user can fly through a stabilising controller and switch modes in flight. & \cref{sec:res-manual} \\
 F5 & Manoeuvres can be scripted and run with or without graphics. & \cref{sec:res-missions} \\
 F6 & A 3D view shows the vehicle, its environment and its internal state in real time. & \cref{sec:res-visual} \\
+F7 & Several drones fly at once under one controller, in selectable formations and roles (added later). & \cref{sec:res-fleets} \\
 \multicolumn{3}{@{}l}{\emph{Non-functional}} \\
 N1 & The flight controller uses only simulated sensor outputs, never the true state. & architecture \\
 N2 & Results are reproducible: identical inputs produce identical flights. & seeded RNGs, tests \\
@@ -57,6 +58,10 @@ that every later stage could also be checked by eye.
 \end{tabularx}
 \end{table}
 
+Fleets were added afterwards in the same way: first the lockstep simulation and the speed it
+needed, then formations and the coordinator, then the roles, and finally the setup screen
+(\cref{ch:fleets}).
+
 \section{Test-driven verification}\label{sec:method-tests}
 
 Every model and controller was accompanied, at the time it was written, by automated tests
@@ -72,8 +77,8 @@ The approach paid off repeatedly. Six of the most instructive design decisions i
 physical reason that then had to be understood and fixed properly.
 
 Tests that fly the full closed loop for many simulated seconds are slower than unit tests and are
-marked as ``flight'' tests, so that a fast subset (about one minute) can run during development
-and the complete suite (about four and a half minutes, 173 tests) before each commit.
+marked as ``flight'' tests, so that a fast subset can run during development and the
+complete suite before each commit (\cref{sec:res-performance}).
 
 \section{Visual verification}\label{sec:method-visual}
 
@@ -94,14 +99,14 @@ performance; \cref{sec:res-performance} shows that the cost is affordable at the
 \begin{decision}{Python rather than C++}
 A compiled language would run the physics far faster and would be closer to real firmware, but
 the purpose of this project is to make the physics and control understandable and easy to modify.
-Vectorised NumPy keeps the cost of one physics step to about \(0.2\unit{ms}\), so the full stack
-runs comfortably in real time. The firmware layer was nevertheless written in a restricted style
+The full stack nevertheless runs comfortably in real time, even with eight drones
+(\cref{sec:res-performance}). The firmware layer was written in a restricted style
 --- no rendering, no wall-clock time, plain arithmetic on small arrays --- so that it could be
 ported to C for a real microcontroller.
 \end{decision}
 
 All randomness (gusts, sensor noise and sensor biases) is drawn from seeded generators configured
 in the parameter file, so that every flight, test and figure in this report is exactly
-reproducible. The figures in \cref{ch:physics,ch:firmware,ch:results} are produced by a script
+reproducible. The figures in \cref{ch:physics,ch:firmware,ch:fleets,ch:results} are produced by a script
 that runs the simulator and also writes the numbers quoted in the text, so prose and plots always
 come from the same runs.

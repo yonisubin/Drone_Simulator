@@ -7,19 +7,19 @@ simulator run made by the figure-generation script or from an assertion in the t
 % ==================================================================================================
 \section{Test strategy and inventory}\label{sec:res-strategy}
 
-The suite contains 173 automated tests (\cref{tab:tests}), 37 of which fly the full closed loop for
+The suite contains 280 automated tests (\cref{tab:tests}), 40 of which fly the full closed loop for
 many simulated seconds and are marked as ``flight'' tests. As described in
 \cref{sec:method-tests}, tests assert physically meaningful outcomes against independent
 references, so that they validate the \emph{model} rather than restating the implementation.
 
-\begin{table}[ht]
+\begin{table}[p]
 \centering\small
 \caption{Test inventory.}\label{tab:tests}
 \begin{tabularx}{\linewidth}{@{}l r X@{}}
 \toprule
 \textbf{Test module} & \textbf{Tests} & \textbf{What is verified} \\ \midrule
 \code{test\_config} & 3 & configuration loads; motors can lift the vehicle; yaw-balanced layout \\
-\code{test\_math3d} & 7 & Euler round trips; rotation matrices orthonormal; sign conventions \\
+\code{test\_math3d} & 9 & Euler round trips; rotation matrices orthonormal; sign conventions \\
 \code{test\_rigid\_body} & 13 & free fall; torque response; energy and momentum conservation; ground contact, friction, crashes \\
 \code{test\_motor} & 16 & first-order lag; clamping; hover thrust; torque signs on every axis; tipping and yaw \\
 \code{test\_environment} & 21 & ISA tables; hover vs.\ altitude; gravity; drag; terminal velocity; wind shear; gust statistics \\
@@ -34,9 +34,12 @@ references, so that they validate the \emph{model} rather than restating the imp
 \code{test\_manual} & 8 & flight modes; take-off; altitude and position hold; yaw; raw-to-angle recovery; landing \\
 \code{test\_mission} & 24 & parsing and validation; example missions; timeouts; flip; raw step; headless CLI \\
 \code{test\_stage8\_tools} & 12 & live tuning; replay accuracy and continuity; plotting; CLI options \\
-\code{test\_viz\_smoke} & 5 & viewer modules import; scripted keys; pilot interfaces \\
+\code{test\_fleet} & 82 & slot geometry for all shapes and sizes; assignment; speed profile; file validation; roles; whole fleets flown \\
+\code{test\_fleet\_simulation} & 5 & pads and shared clock; shared gusts, independent sensors; collisions; reset; pause \\
+\code{test\_fleet\_setup} & 16 & setup form: editing, validation, loading, saving \\
+\code{test\_viz\_smoke} & 7 & viewer modules import; scripted keys; pilot interfaces \\
 \midrule
-\textbf{Total} & \textbf{173} & \\
+\textbf{Total} & \textbf{280} & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -217,6 +220,63 @@ dashed: flight-controller estimate; dotted: setpoint. Vertical lines mark step b
 \end{figure}
 
 % ==================================================================================================
+\section{Fleets}\label{sec:res-fleets}
+
+The demonstration fleet (\cref{app:fleets}) flies four drones in a wedge with \(4\unit{m}\) spacing, in
+\(2\unit{m/s}\) of wind with \(0.5\unit{m/s}\) gusts. They fly \(40\unit{m}\) north, split up to
+survey, search, patrol and relay, and return. \Cref{fig:fleet} shows the flight and
+\cref{tab:fleet-results} the measurements.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{fleet}
+\caption[Demonstration fleet]{The demonstration fleet (\code{fleets/survey\_demo.yaml}). Top: ground
+tracks over the planned work areas (pale outlines). Bottom: heights. The drones share a height only
+while in formation (shaded); otherwise each has its own layer.}
+\label{fig:fleet}
+\end{figure}
+
+\begin{table}[ht]
+\centering\small
+\caption{Measured results of the demonstration fleet. All distances use true positions.}\label{tab:fleet-results}
+\begin{tabularx}{0.86\linewidth}{@{}X r@{}}
+\toprule
+\textbf{Quantity} & \textbf{Result} \\ \midrule
+Outcome, all four drones & \ResFleetOutcome \\
+Mission time & \ResFleetTime\unit{s} \\
+Distance from the moving slot in formation, largest & \ResFleetSlotErrorMax\unit{m} \\
+Distance from the moving slot in formation, RMS & \ResFleetSlotErrorRms\unit{m} \\
+Closest approach of any two drones, whole flight & \ResFleetMinSeparation\unit{m} \\
+Largest landing error & \ResFleetLandingErrorMax\unit{m} \\ \midrule
+Survey: area covered & \ResFleetSurveyCoverage\,\% \\
+Search: marker found at & \ResFleetMarkerFoundTime\unit{s} \\
+Patrol: laps completed & \ResFleetPatrolLaps\ of 1 \\
+Relay: other drones in radio range & \ResFleetRelayLink\,\% of the time \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The closest approach is close to the \(2\unit{m}\) between neighbouring layers, as planned, and about
+three times the distance that counts as a collision. The search pattern was cut short by design: the
+drone was told to expect one marker, so it turned for home as soon as the camera saw it, as the
+short orange track shows. The relay figure is below 100\,\% because the far corners of the patrol lie about
+\(65\unit{m}\) from the relay, beyond the \(60\unit{m}\) radio range.
+
+Beyond this demonstration, the tests verify that
+drones hold their slots within \(1\unit{m}\) in a \(4\unit{m/s}\) wind with gusts, that losing a
+drone does not stall the others, and that two drones steered into each other both fall. The
+largest fleet, eight drones in a box, also completes its mission (\cref{fig:shot-fleet}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.92\linewidth]{shot_fleet}
+\caption[Eight drones in formation]{Eight drones flying in a box towards their work areas. The panel at the top right
+shows the achieved speed, here lowered by rendering this picture at double resolution without a graphics
+card.}
+\label{fig:shot-fleet}
+\end{figure}
+
+% ==================================================================================================
 \section{Faults}\label{sec:res-faults}
 
 With the front-right motor limited to 85\,\% of its rated speed, the controller holds position
@@ -281,7 +341,8 @@ checked for: correct orientation and colouring of the model (front arms red, cou
 rotors orange, clockwise rotors blue, matching \cref{fig:frame}); the wind arrow pointing downwind;
 the trail and ground shadow; motor bars responding to commands with the expected lag; correct
 display of crashes and landings; the tuning panel; and missions and replays rendering mid-manoeuvre
-(\cref{fig:shot-raw,fig:shots-mission,fig:shot-tuning}). These checks found two defects that no
+(\cref{fig:shot-raw,fig:shots-mission,fig:shot-tuning}). The fleet view and the setup screen were checked
+the same way (\cref{fig:shot-setup,fig:shot-fleet}). These checks found two defects that no
 unit test could have: a height pole placed exactly at the take-off point, which hid the vehicle, and
 an apparently missing ground shadow, which turned out to be correct behaviour --- the chase camera's
 vertical field of view simply does not include the ground beneath a vehicle more than about two
@@ -290,9 +351,28 @@ metres up.
 % ==================================================================================================
 \section{Performance}\label{sec:res-performance}
 
-On the development laptop one physics step (environment, motors, RK4 integration) takes about
-\(0.2\unit{ms}\), so physics alone uses about 20\,\% of real time at \(1\unit{kHz}\). With the full
-flight stack --- sensors, estimator and controller at \(500\unit{Hz}\) --- a simulated second costs
-about \(0.4\unit{s}\) of wall time. The viewer therefore runs in real time, after about a second of
-start-up lag, and headless missions run about 2.4 times faster than real time. The full test suite
-takes about four and a half minutes; the subset without closed-loop flights takes about one minute.
+\Cref{tab:performance} gives the cost of the full flight stack: physics, sensors, estimator and
+controller, without graphics. It was measured by the figure script in the Linux container in which this
+version of the report was built; other computers will differ.
+
+\begin{table}[ht]
+\centering\small
+\caption{Cost of simulation without graphics.}\label{tab:performance}
+\begin{tabularx}{\linewidth}{@{}X l r r@{}}
+\toprule
+\textbf{Case} & \textbf{Physics / control rate} & \textbf{Wall time per simulated second} & \textbf{Speed} \\ \midrule
+One drone, hovering & 1000 / 500\,Hz & \ResCostOneDrone\unit{s} & \ResSpeedOneDrone\(\times\) \\
+Eight drones, box formation & 500 / 250\,Hz & \ResCostEightDrones\unit{s} & \ResSpeedEightDrones\(\times\) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two changes made eight drones affordable. Arithmetic on vectors of three and four elements was moved
+from NumPy to plain Python numbers, because for such short vectors NumPy's fixed cost per call
+exceeds the cost of the arithmetic itself. Fleets also run at half the usual loop rates by default,
+which still leaves a wide margin over the fastest dynamics (\cref{sec:arch-loop}).
+
+Before that change, one drone was measured on the development laptop at about \(0.4\unit{s}\) of wall time
+per simulated second; the laptop has not been measured again since. The test suite as it stood before
+the fleet extension took about four and a half minutes there, and about one minute without the closed-loop flights.
+The viewer runs in real time after about a second of start-up lag.

@@ -605,7 +605,7 @@ Drones that still come within one airframe width of each other lose their rotors
 
 ## 7. How correctness is established
 
-There are 173 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
+There are 280 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
 
 Every physics or firmware feature got such a test when it was written. Many of the design decisions above were *discovered* by a test failing, then traced to a real cause:
 
@@ -633,5 +633,5 @@ Visual correctness, which no unit test can check, was verified by running the vi
 - **Sensors:** GPS noise is white rather than slowly wandering. There is no sensor latency, no magnetic interference, and no vibration coupling into the IMU.
 - **The FC can't fly on three motors.** That needs a dedicated failure mode that gives up yaw control.
 - **The battery** has a linear voltage curve and no temperature effects. Battery voltage isn't one of the sensor readings, so the FC can't compensate for sag directly.
-- **Python performance:** the full stack costs about 0.4 s of wall time per simulated second at 1 kHz physics and 500 Hz control. That's comfortable for real time and about 2.4× real time headless, but nowhere near a compiled simulator.
+- **Python performance:** the full stack costs about 0.15 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control) and 0.6 s for eight (500/250 Hz), measured in a Linux container. That's comfortable for real time, but nowhere near a compiled simulator.
 - **Python missions are fixed lists**, built before takeoff; they can't make decisions mid-flight.

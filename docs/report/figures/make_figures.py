@@ -581,6 +581,126 @@ def fig_battery():
 COL = {}
 
 
+def fig_formations():
+    from dronesim.fleet.formations import FORMATIONS, slot_offsets
+
+    fig, axes = plt.subplots(2, 3, figsize=(WIDTH, 4.3), sharex=True, sharey=True)
+    for ax, kind in zip(axes.flat, FORMATIONS):
+        p = slot_offsets(kind, 8, 1.0, np.pi / 2)  # facing north, up the page
+        ax.plot(p[:, 0], p[:, 1], "o", color=C[0], ms=10)
+        for i, (x, y) in enumerate(p):
+            ax.text(x, y - 0.03, str(i + 1), color="white", fontsize=6.5, ha="center", va="center")
+        ax.plot(0, 0, "+", color=C[1], ms=7, mew=1.4)
+        ax.set_title(kind, loc="left")
+        ax.set_aspect("equal")
+        ax.set_xlim(-4.2, 4.2)
+        ax.set_ylim(-4.2, 4.2)
+        ax.set_xticks(range(-4, 5, 2))
+        ax.set_yticks(range(-4, 5, 2))
+    axes[0, 0].annotate("", xy=(0, 3.4), xytext=(0, 1.4), arrowprops={"arrowstyle": "->", "color": MUTED})
+    axes[0, 0].text(0.35, 2.3, "heading", color=MUTED, fontsize=8, va="center")
+    for ax in axes[1]:
+        ax.set_xlabel("spacings")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("spacings")
+    fig.tight_layout()
+    save(fig, "formations")
+
+
+def fig_fleet():
+    """The four-drone demonstration fleet: ground tracks, heights, and what each role achieved."""
+    from dronesim.fleet.config import load_fleet
+    from dronesim.fleet.coordinator import FormationMove, build_fleet
+    from dronesim.fleet.roles import Patrol, Relay, Search, Survey
+
+    fleet = load_fleet(ROOT / "fleets" / "survey_demo.yaml")
+    sim, coordinator = build_fleet(fleet, CFG)
+    n = len(fleet.drones)
+    t, tracks, slot_errors = [], [], []
+    while not coordinator.finished and not coordinator.lost and sim.time < fleet.time_limit:
+        sim.run_for(0.1)
+        t.append(sim.time)
+        tracks.append(sim.positions)
+        for i, runner in enumerate(coordinator.runners):
+            if isinstance(runner.current, FormationMove):  # truth against the commanded moving slot
+                slot = coordinator.pads[i] + runner.fc.setpoint.position_xy
+                slot_errors.append(np.linalg.norm(sim.positions[i][:2] - slot))
+    t, tracks = np.array(t), np.array(tracks)
+    released = coordinator._released
+
+    fig, (a, b) = plt.subplots(2, 1, figsize=(WIDTH, 7.2), height_ratios=(1.75, 1))
+    for i, d in enumerate(fleet.drones):
+        outline = d.role.outline()
+        if len(outline) > 1:
+            a.plot(*outline.T, color=C[i], lw=5, alpha=0.18, solid_capstyle="butt")
+        else:
+            a.plot(*outline.T, "o", color=C[i], ms=13, alpha=0.25)
+        label = f"{d.name} {d.role.kind}"
+        a.plot(tracks[:, i, 0], tracks[:, i, 1], color=C[i], lw=1.2, label=label)
+        b.plot(t, tracks[:, i, 2], color=C[i], lw=1.3, label=label)
+    a.plot(*coordinator.pads.T, "s", color=INK, ms=4, label="pads")
+    for name, (x, y) in fleet.markers:
+        a.plot(x, y, "*", color=INK, ms=10, mec="white", mew=0.7, label=f"marker ({name})")
+    a.set_aspect("equal")
+    a.set_xlabel("east (m)")
+    a.set_ylabel("north (m)")
+    a.set_title("Ground tracks (true positions)", loc="left")
+    a.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    top = float(tracks[:, :, 2].max())
+    marks = [("form\nup", 0.0, released["formed up"]),
+             ("transit", released["formed up"], released["deployed"]),
+             ("split, roles, regroup", released["deployed"], released["reformed"]),
+             ("return", released["reformed"], released["returned"]),
+             ("split and\nland", released["returned"], float(t[-1]))]
+    for k, (name, start, end) in enumerate(marks):
+        if k % 2:
+            b.axvspan(start, end, color=GRID, alpha=0.45, lw=0)
+        b.text((start + end) / 2, top + 1.0, name, ha="center", va="bottom", fontsize=7.5, color=MUTED)
+    b.set_xlim(0, t[-1])
+    b.set_ylim(0, top + 4.2)
+    b.set_xlabel("time (s)")
+    b.set_ylabel("height (m)")
+    b.set_title("Heights", loc="left")
+    fig.tight_layout()
+    save(fig, "fleet")
+
+    roles = {type(d.role): d.role for d in fleet.drones}
+    (found_at, _), = roles[Search].found.values()
+    relay = roles[Relay]
+    RESULTS["fleet_outcome"] = "complete" if coordinator.finished and not coordinator.lost else "incomplete"
+    RESULTS["fleet_time"] = sim.time
+    RESULTS["fleet_min_separation"] = sim.min_separation
+    RESULTS["fleet_slot_error_max"] = float(max(slot_errors))
+    RESULTS["fleet_slot_error_rms"] = float(np.sqrt(np.mean(np.square(slot_errors))))
+    RESULTS["fleet_survey_coverage"] = roles[Survey].coverage * 100
+    RESULTS["fleet_marker_found_time"] = found_at
+    RESULTS["fleet_patrol_laps"] = (roles[Patrol].reached - 1) // len(roles[Patrol].corners)
+    RESULTS["fleet_relay_link"] = relay.in_range / relay.samples * 100
+    RESULTS["fleet_landing_error_max"] = float(np.linalg.norm(tracks[-1, :, :2] - coordinator.pads, axis=1).max())
+    RESULTS["fleet_transit_time"] = released["deployed"] - released["formed up"]
+
+
+def fig_fleet_cost():
+    """Wall time per simulated second; machine dependent, so run it with nothing else running."""
+    from time import perf_counter
+
+    from dronesim.fleet.config import load_fleet
+    from dronesim.fleet.coordinator import build_fleet
+
+    def cost(sim) -> float:
+        sim.run_for(5.0)  # past the start-up transients
+        start = perf_counter()
+        sim.run_for(20.0)
+        return (perf_counter() - start) / 20.0
+
+    fleet = load_fleet(ROOT / "fleets" / "box_of_eight.yaml")
+    RESULTS["cost_one_drone"] = cost(airborne(load_config(), settle=0.0)[0])
+    RESULTS["cost_eight_drones"] = cost(build_fleet(fleet, load_config())[0])
+    RESULTS["speed_one_drone"] = 1.0 / RESULTS["cost_one_drone"]
+    RESULTS["speed_eight_drones"] = 1.0 / RESULTS["cost_eight_drones"]
+    print("  (timings only)")
+
+
 def main():
     from dronesim.telemetry import COLUMNS
     COL.update({name: i for i, name in enumerate(COLUMNS)})
@@ -589,7 +709,7 @@ def main():
         RESULTS.update(json.loads(results_path.read_text()))
     figures = (fig_motor, fig_atmosphere, fig_ground_effect, fig_gusts, fig_free_fall, fig_integrators,
                fig_raw_instability, fig_roll_step, fig_bias, fig_hover, fig_wind_step, fig_circle,
-               fig_mission, fig_fault, fig_battery)
+               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_fleet_cost)
     wanted = set(sys.argv[1:])  # optional: names like "circle battery" to regenerate only those
     print("generating figures...")
     for f in figures:
@@ -624,6 +744,11 @@ FORMATS = {
     "fault_tilt_final_old": "{:.1f}", "fault_tilt_final_new": "{:.1f}",
     "battery_hover_current": "{:.1f}", "battery_cmd_start": "{:.0f}", "battery_cmd_end": "{:.0f}",
     "battery_empty_time": "{:.0f}", "arm_moment": "{:.3f}",
+    "fleet_time": "{:.0f}", "fleet_min_separation": "{:.2f}", "fleet_slot_error_max": "{:.2f}",
+    "fleet_slot_error_rms": "{:.2f}", "fleet_survey_coverage": "{:.0f}", "fleet_marker_found_time": "{:.0f}",
+    "fleet_patrol_laps": "{:.0f}", "fleet_relay_link": "{:.0f}", "fleet_landing_error_max": "{:.2f}",
+    "fleet_transit_time": "{:.0f}", "cost_one_drone": "{:.2f}", "cost_eight_drones": "{:.2f}",
+    "speed_one_drone": "{:.1f}", "speed_eight_drones": "{:.1f}",
 }
 
 

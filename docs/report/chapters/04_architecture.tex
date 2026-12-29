@@ -169,6 +169,7 @@ class CommandSource(Protocol):
 \code{FlightController} & the firmware itself; flies whatever \code{Setpoint} it is given \\
 \code{ManualPilot} & keyboard pilot that switches between raw, self-levelling and position-hold modes \\
 \code{MissionRunner} & steps through a scripted mission, steering the firmware or the motors \\
+\code{Coordinator} & not a source itself: supervises one \code{MissionRunner} per drone in a fleet (\cref{ch:fleets}) \\
 \code{ReplaySimulation} & overrides the physics step to play back a recorded flight \\
 \bottomrule
 \end{tabularx}
@@ -236,11 +237,17 @@ to read stick commands.
 \code{firmware/flight\_controller.py} & cascaded control, flight states, \code{Setpoint} \\
 \code{control/manual.py}, \code{keyboard.py} & keyboard pilots and flight modes \\
 \code{control/mission.py} & missions, steps, runner, YAML/Python loaders \\
+\code{fleet/simulation.py} & several drones in lockstep; collisions between them \\
+\code{fleet/coordinator.py} & the one fleet controller: phases, synchronisation, formation moves \\
+\code{fleet/formations.py}, \code{roles.py} & slot geometry and assignment; survey, search, patrol, relay \\
+\code{fleet/config.py} & fleet files: loading, validation, saving \\
+\code{physics/payload.py} & camera footprint and radio range \\
+\code{control/fleet\_setup.py} & setup form logic, without graphics \\
 \code{control/tuning.py} & live-tunable parameter definitions \\
-\code{viz/} & 3D model, coordinate conversion, HUD, viewer \\
+\code{viz/} & 3D model, coordinate conversion, HUD, single-drone and fleet viewers, setup screen \\
 \code{telemetry.py}, \code{plotting.py}, \code{replay.py} & flight recording, plots and playback \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The source comprises roughly 3{,}600 lines of Python, plus about 1{,}800 lines of tests.
+The source comprises roughly 5{,}600 lines of Python, plus about 2{,}300 lines of tests.

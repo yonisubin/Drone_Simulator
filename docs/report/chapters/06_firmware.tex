@@ -442,7 +442,8 @@ an unreachable waypoint, rather than aborting the flight.
 
 Missions are written in YAML or in Python (\cref{app:missions}). Both build the same list of steps;
 Python adds loops and computed coordinates, but a step list is built before take-off and cannot
-react to live data during the flight --- a deliberate simplification.
+react to live data during the flight --- a deliberate simplification. Missions for several drones
+are built from the same steps; \cref{ch:fleets} describes them.
 
 \paragraph{The flip.} The flip reproduces how human pilots perform the manoeuvre in acro mode:
 \begin{enumerate}

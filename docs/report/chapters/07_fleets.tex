@@ -1,0 +1,379 @@
+\chapter{Fleets: Formations and Missions}\label{ch:fleets}
+
+The previous chapters describe one drone. This chapter describes how one controller flies up to
+eight of them: how they are arranged into formations, how a fleet mission runs from take-off to
+landing, how the drones are kept apart, and what each drone does once the formation splits up.
+
+Everything about a fleet is decided before take-off, in a fleet file (\cref{app:fleets}) or on the
+setup screen (\cref{sec:fleet-setup}). The roles are deliberately limited to observation and
+communication tasks: surveying, searching for stationary markers, patrolling and relaying radio.
+None of them is a weapon, and none follows a moving target.
+
+% ==================================================================================================
+\section{One controller, many complete drones}\label{sec:fleet-architecture}
+
+A fleet is not a simplified swarm model. Each drone is a complete copy of the simulation described
+so far, with its own rigid body, motors, sensors, estimator and flight controller. A
+\code{FleetSimulation} steps these copies in lockstep, so they share one clock (\cref{fig:fleet-arch}).
+They also share the gust seed, so all of them meet the same turbulence. Each has its own
+sensor seed, however: with identical noise, all estimates would be wrong by the same amount in the
+same direction, and formation keeping would look better than it is.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[>={Stealth[length=2.2mm]},
+  box/.style={draw,rounded corners=2pt,align=center,font=\small,minimum height=9mm},
+  lab/.style={font=\scriptsize,align=center}]
+  \node[box,fill=blk!10,text width=112mm] (co) at (0,0)
+    {\textbf{Coordinator}\\{\scriptsize assigns slots and layers, builds one mission per drone, opens the synchronisation points}};
+  \foreach \x/\i/\n in {-4.2/a/1,0/b/2,4.2/c/$n$} {
+    \node[box,fill=aqu!10,text width=30mm] (r\i) at (\x,-1.9) {Mission runner \n};
+    \node[box,fill=aqu!10,text width=30mm] (f\i) at (\x,-3.3) {Flight controller \n};
+    \node[box,fill=org!10,text width=30mm] (p\i) at (\x,-4.9) {Physics and sensors \n};
+    \draw[->] (r\i.north |- co.south) -- node[lab,right] {steps} (r\i.north);
+    \draw[->] (r\i) -- node[lab,right] {setpoint} (f\i);
+    \draw[->] ([xshift=-4mm]f\i.south) -- node[lab,left] {motors} ([xshift=-4mm]p\i.north);
+    \draw[->] ([xshift=4mm]p\i.north) -- node[lab,right] {sensors} ([xshift=4mm]f\i.south);
+  }
+  \node at (2.1,-3.3) {\(\cdots\)};
+  \node[box,fill=org!10,text width=112mm] (fl) at (0,-6.5)
+    {\textbf{Between the drones}\\{\scriptsize shared clock and wind, collision check, camera and radio models}};
+  \foreach \i in {a,b,c} \draw[<->] (p\i.south) -- (p\i.south |- fl.north);
+  \draw[->,thick] (fl.east) -- ++(0.7,0) |- node[lab,pos=0.25,right] {losses,\\markers seen,\\radio links} (co.east);
+\end{tikzpicture}
+\caption[Fleet architecture]{Fleet architecture. Blue and green parts would run on a ground station
+and on the drones; orange parts are the simulated world.}
+\label{fig:fleet-arch}
+\end{figure}
+
+The one controller is the \code{Coordinator}. It plays the part of a ground station: before
+take-off it writes an ordinary mission for every drone, and each mission is flown by the same
+\code{MissionRunner} and flight controller that fly a single drone (\cref{sec:fw-missions}). During
+the flight it only watches progress and decides when the whole group may continue.
+
+The rule that no controller may see the true state holds here too. The coordinator works out where
+drone \(i\) is from the drone's own estimate, which is relative to its home, and the surveyed
+position of its pad:
+\begin{equation}
+  \hat{\vect p}_i^{\,W} = \vect p_{\text{pad},i} + \hat{\vect p}_i .
+  \label{eq:fleet-world}
+\end{equation}
+Each drone averages its home position from noisy GPS samples (\cref{sec:fw-estimator}), so its idea
+of where the pad is has a small error of its own. These errors differ between drones and are part of the
+formation error measured in \cref{sec:res-fleets}.
+
+% ==================================================================================================
+\section{Formations}\label{sec:fleet-formations}
+
+A formation is a set of \emph{slots}: one horizontal position per drone, measured from the centre of
+the formation. All drones in a formation fly at the same height. Six shapes are available
+(\cref{fig:formations}):
+\begin{itemize}
+  \item \textbf{Line:} side by side, which covers the widest strip of ground in one pass.
+  \item \textbf{Column:} one behind the other, which keeps the group narrow.
+  \item \textbf{Wedge:} a V with one drone in front and the rest on two trailing arms.
+  \item \textbf{Echelon:} a single diagonal, trailing to the right.
+  \item \textbf{Box:} rows of a square grid, the most compact shape for larger groups.
+  \item \textbf{Circle:} evenly spaced around a ring.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.94\linewidth]{formations}
+\caption[The six formations]{The six formations with eight drones, seen from above and facing up the
+page. Distances are in multiples of the chosen spacing; numbers are \(k+1\) in \cref{tab:formations}; the cross marks the
+formation centre.}
+\label{fig:formations}
+\end{figure}
+
+\paragraph{Slot geometry.} \Cref{tab:formations} gives the slots for unit spacing, with \(x\)
+forward and \(y\) to the left, numbered from \(k = 0\). The arms of the wedge and the echelon run at
+\(45^\circ\), hence the factor \(1/\sqrt2\). The radius of the circle is chosen so that neighbours
+are one unit apart in a straight line rather than along the arc.
+
+\begin{table}[ht]
+\centering\small
+\caption{Slot positions for \(n\) drones at unit spacing, before centring.}\label{tab:formations}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Formation} & \textbf{Slot \(\vect u_k = (x, y)\)} & \textbf{Notes} \\ \midrule
+Line & \((0,\,-k)\) & \\
+Column & \((-k,\,0)\) & \\
+Echelon & \((-k,\,-k)/\sqrt2\) & \\
+Wedge & \((-r,\,\pm r)/\sqrt2\) & rank \(r = \lceil k/2 \rceil\); odd \(k\) on the right, even on the left \\
+Box & \((-\lfloor k/c \rfloor,\,-(k \bmod c))\) & \(c = \lceil\sqrt n\,\rceil\) columns \\
+Circle & \(R\,(\cos\tfrac{2\pi k}{n},\,\sin\tfrac{2\pi k}{n})\) & \(R = 1/(2\sin\tfrac{\pi}{n})\); a single drone sits at the centre \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The slots are then centred on their average, scaled by the spacing \(d\), and turned to the formation's
+heading \(\psi\):
+\begin{equation}
+  \vect o_k = d
+  \begin{bmatrix} \cos\psi & -\sin\psi \\ \sin\psi & \cos\psi \end{bmatrix}
+  \Bigl(\vect u_k - \frac1n\sum_{j}\vect u_j\Bigr) .
+  \label{eq:slots}
+\end{equation}
+Centring means that the same centre path can be used for every shape. In all six shapes the closest
+two slots are exactly \(d\) apart, so the spacing is a true minimum distance. The tests check this
+for every shape and every fleet size from two to eight. The smallest spacing allowed is \(2\unit{m}\).
+
+\paragraph{Who gets which slot?} If slots were handed out in list order, drones would often cross the
+whole group to reach them. The coordinator instead gathers the formation above the average pad
+position \(\vect c_0\) and chooses the assignment \(\pi\) with the least total travel:
+\begin{equation}
+  \pi^\star = \arg\min_{\pi} \sum_{i=1}^{n}
+  \bigl\lVert \vect p_{\text{pad},i} - (\vect c_0 + \vect o_{\pi(i)}) \bigr\rVert .
+  \label{eq:assignment}
+\end{equation}
+With at most eight drones there are at most \(8! = 40\,320\) assignments, so all of them are tried
+and the result is exact. Each drone keeps its slot for the whole flight.
+
+% ==================================================================================================
+\section{Moving in formation}\label{sec:fleet-moving}
+
+The formation moves as one rigid shape. Its centre follows a straight line, and every drone tracks
+the centre plus its own offset. Starting and stopping at full speed is impossible, so the distance
+\(s(t)\) along the line follows a \emph{trapezoidal} speed profile: accelerate at \(a\), cruise at
+\(v\), brake at \(a\). For a line of length \(L\),
+\begin{equation}
+  v = \min\bigl(v_{\text{set}},\,\sqrt{La}\,\bigr), \qquad
+  t_r = \frac{v}{a}, \qquad
+  T = \frac{L}{v} + t_r ,
+  \label{eq:trapezoid}
+\end{equation}
+\begin{equation}
+  s(t) =
+  \begin{cases}
+    \tfrac12 a t^2 & 0 \le t < t_r \\
+    v\,(t - \tfrac12 t_r) & t_r \le t \le T - t_r \\
+    L - \tfrac12 a\,(T-t)^2 & T - t_r < t \le T
+  \end{cases}
+  \label{eq:trapezoid-s}
+\end{equation}
+with \(a = 1\unit{m/s^2}\). The \(\sqrt{La}\) limit covers short moves, which must start braking
+before they reach the set speed. The position command of drone \(i\) is therefore
+\begin{equation}
+  \vect p_{c,i}(t) = \vect c_0 + s(t)\,\vect e + \vect o_{\pi^\star(i)} ,
+\end{equation}
+where \(\vect e\) is the unit vector of the direction of travel.
+
+A position command alone would leave each drone trailing behind its slot, for the reasons given in
+\cref{sec:fw-feedforward}. The coordinator therefore also sends the velocity \(\dot s\,\vect e\) and
+the acceleration \(\ddot s\,\vect e\) as feed-forward, so the drones lean into the start and the stop
+instead of reacting to an error that has already grown.
+
+% ==================================================================================================
+\section{A fleet mission from take-off to landing}\label{sec:fleet-mission}
+
+Every fleet flies the same sequence, whatever its formation and roles. \Cref{fig:fleet-phases} shows
+it as a height profile and \cref{tab:fleet-phases} describes each phase.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1.05cm,line width=1pt]
+  \draw[->,black!60,line width=0.5pt] (0,0) -- (14.1,0) node[right,font=\scriptsize] {time};
+  \draw[->,black!60,line width=0.5pt] (0,0) -- (0,2.95) node[above,font=\scriptsize] {height};
+  \foreach \x/\n in {1.0/airborne,2.1/over slots,2.7/formed up,4.7/deployed,5.4/split,8.2/regrouped,8.9/reformed,
+                     10.9/returned,11.5/split again,12.5/over pads} {
+    \draw[black!45,dashed,line width=0.5pt] (\x,0) -- (\x,2.75);
+    \node[rotate=55,anchor=west,font=\scriptsize,black!70] at (\x-0.05,2.8) {\n};
+  }
+  \foreach \h/\o/\c in {1.0/-0.06/blk,1.6/0/org,2.2/0.06/aqu} {
+    \draw[\c] (0.2,0) -- (0.85,\h) -- (2.1,\h) -- (2.6,1+\o) -- (4.8,1+\o) -- (5.3,\h) -- (8.2,\h)
+              -- (8.75,1+\o) -- (11.0,1+\o) -- (11.4,\h) -- (12.5,\h) -- (13.7,0);
+  }
+  \foreach \a/\b/\n in {0/1.0/take-off,1.0/2.7/form up,2.7/4.7/transit,4.7/5.4/,5.4/8.2/roles,8.2/8.9/,8.9/10.9/return,
+                        10.9/12.5/,12.5/13.8/land}
+    \node[font=\scriptsize,anchor=north] at ({(\a+\b)/2},-0.05) {\n};
+\end{tikzpicture}
+\caption[Phases of a fleet mission]{The phases of a fleet mission for three drones (not to scale). Dashed
+lines are synchronisation points, at which every drone waits for all the others. Drones share a height
+only while they are in formation.}
+\label{fig:fleet-phases}
+\end{figure}
+
+\begin{table}[ht]
+\centering\small
+\caption{Phases of a fleet mission.}\label{tab:fleet-phases}
+\begin{tabularx}{\linewidth}{@{}l X l@{}}
+\toprule
+\textbf{Phase} & \textbf{What each drone does} & \textbf{Then waits for} \\ \midrule
+Take-off & arms and climbs straight up to its own height layer & airborne \\
+Form up & flies level to the point above its slot & over slots \\
+ & moves vertically to the formation height & formed up \\
+Transit & flies in formation to the deployment point & deployed \\
+Split & moves vertically back to its own layer & split \\
+Role & carries out its task (\cref{sec:fleet-roles}); without a role it holds its slot & -- \\
+Regroup & returns to the point above its slot, in its own layer & regrouped \\
+ & moves vertically to the formation height & reformed \\
+Return & flies in formation back to the assembly point & returned \\
+Land & moves vertically to its own layer & split for landing \\
+ & flies level to its own pad & over pads \\
+ & descends, lands and stops its motors & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Synchronisation.} Drones finish each phase at slightly different times, so the phases are
+separated by \code{Sync} steps. A drone that reaches one reports to the coordinator and holds its
+position. The point opens once every drone still flying has reported. The time at which it opens is
+also the common start time \(t = 0\) of the formation move that follows, which is why the drones set
+off together even though each is flown by its own mission runner.
+
+\paragraph{Losing a drone.} A drone that crashes or collides is dropped from the coordinator's list
+of active drones. Since a synchronisation point only waits for active drones, the rest carry on
+instead of waiting for ever. The empty slot stays empty; the others do not close the gap.
+
+% ==================================================================================================
+\section{Keeping the drones apart}\label{sec:fleet-separation}
+
+The drones have no sensors for detecting each other. They are kept apart by the plan itself, using
+one of two kinds of separation at any time:
+\begin{itemize}
+  \item \textbf{In formation}, all drones share a height, and their slots are at least the spacing
+        \(d\) apart horizontally.
+  \item \textbf{At all other times}, horizontal paths may cross freely, because each drone has its own
+        height layer.
+\end{itemize}
+Drone \(i\) works in the layer
+\begin{equation}
+  h_i = h_{\text{formation}} + (i-1)\,\Delta h, \qquad i = 1,\dots,n ,
+\end{equation}
+with \(\Delta h = 2\unit{m}\) by default and at least \(1.5\unit{m}\). Changing from one kind of
+separation to the other is the dangerous moment, so it is only done vertically, by drones hovering
+over their own slots, and only after a synchronisation point has confirmed that everyone is in
+place. Take-off and landing are also vertical, over pads at least \(2\unit{m}\) apart.
+
+\begin{decision}{Separation by plan instead of by avoidance}
+Avoidance algorithms react to other vehicles at close range. They are hard to tune, and they can
+deadlock or push a drone off its task. Here every path is known before take-off, so conflicts can be
+removed in advance and the result is easy to check: a test only has to measure the closest approach.
+The price is that nothing protects a drone that leaves its plan, for example after a motor failure.
+\end{decision}
+
+\paragraph{Collisions.} Separation is still checked, on the physics side and with true positions.
+Every \(10\unit{ms}\) the distance between each pair of airborne drones is compared with
+one airframe width, \(2\,(\ell + r_{\text{rotor}})\), where \(\ell\) is the arm length and
+\(r_{\text{rotor}}\) the rotor radius. This is about \(0.67\unit{m}\) for the default airframe. Two
+drones closer than that both lose their rotors and fall.
+
+% ==================================================================================================
+\section{Roles}\label{sec:fleet-roles}
+
+A role turns a few parameters into waypoints and keeps score of its own task. While the drones are
+split up, each one works at its own layer and flies its waypoints with \code{goto} steps, which count
+a waypoint as reached within \(0.6\unit{m}\). \Cref{tab:roles} summarises the four roles.
+
+\begin{table}[ht]
+\centering\small
+\caption{Fleet roles, their parameters and what they report.}\label{tab:roles}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Role} & \textbf{Parameters} & \textbf{Finished when} & \textbf{Reports} \\ \midrule
+Survey & \code{area}, \code{lane}, \code{speed} & all lanes are flown & share of the area the camera has covered \\
+Search & \code{center}, \code{radius}, \code{lane}, \code{speed}, \code{expected} &
+  enough markers are found, or the pattern is complete & which markers were found, when and where \\
+Patrol & \code{perimeter}, \code{laps}, \code{speed} & all laps are flown & laps completed \\
+Relay & \code{position}, \code{speed}, \code{duration} & the time is up, or every other task is finished &
+  share of the time the others were in radio range \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[>={Stealth[length=2mm]},every node/.style={font=\scriptsize}]
+  % survey
+  \begin{scope}
+    \draw[blk!40,line width=2.5pt] (0,0) rectangle (3,2.1);
+    \draw[->,blk,thick] (0,0.35) -- (3,0.35) -- (3,1.05) -- (0,1.05) -- (0,1.75) -- (2.95,1.75);
+    \draw[<->,black!60] (1.5,0.35) -- node[right,black!70] {lane} (1.5,1.05);
+    \node[font=\small] at (1.5,-0.4) {Survey};
+  \end{scope}
+  % search
+  \begin{scope}[shift={(4.9,1.05)},scale=0.36]
+    \draw[->,org,thick] (0,0) -- (1,0) -- (1,1) -- (-1,1) -- (-1,-1) -- (2,-1) -- (2,2) -- (-2,2) -- (-2,-2) -- (3,-2);
+    \fill (0,0) circle (0.14);
+    \draw[<->,black!60] (-3,-2) -- (-3,-1);
+    \node[left,black!70] at (-2.9,-1.5) {lane};
+    \node[font=\small] at (0,-4.03) {Search};
+  \end{scope}
+  % patrol
+  \begin{scope}[shift={(7.3,0)}]
+    \draw[aqu,thick] (0.2,0.2) -- (2.7,0) -- (3,1.7) -- (1.2,2.1) -- cycle;
+    \draw[->,aqu,thick] (0.2,0.2) -- (1.6,0.088);
+    \foreach \p in {(0.2,0.2),(2.7,0),(3,1.7),(1.2,2.1)} \fill \p circle (0.05);
+    \node[font=\small] at (1.5,-0.4) {Patrol};
+  \end{scope}
+  % relay
+  \begin{scope}[shift={(12.2,1.05)}]
+    \draw[ylw,dashed] (0,0) circle (1.2);
+    \fill[ylw] (0,0) circle (0.1);
+    \foreach \p in {(0.8,0.5),(-0.6,0.7),(-0.3,-0.8)} {\draw[ylw!70,thin] (0,0) -- \p; \fill[black!70] \p circle (0.06);}
+    \node[font=\small] at (0,-1.45) {Relay};
+  \end{scope}
+\end{tikzpicture}
+\caption[Paths of the four roles]{Paths of the four roles, seen from above. The dashed circle of the relay is its
+radio range.}
+\label{fig:roles}
+\end{figure}
+
+\paragraph{Survey} covers a rectangle with back-and-forth lanes. The lanes run along the longer side,
+which needs the fewest turns, and there are \(\lceil W / w \rceil\) of them for an area of width \(W\)
+and a lane spacing \(w\). To measure coverage, the area is divided into cells of \(1\unit{m}\) and a cell
+counts as covered once its centre has been inside the camera's view.
+
+\paragraph{Search} starts at a point where something is thought to be and works outwards in an
+\emph{expanding square}: legs of \(1, 1, 2, 2, 3, 3, \dots\) lanes, turning left each time, until the
+pattern reaches the given radius. Nearby ground is therefore checked first. The role looks for
+stationary markers defined in the fleet file. With \code{expected} set, it stops as soon as that many
+have been found; with \(0\) it always flies the whole pattern.
+
+\paragraph{Patrol} flies a closed perimeter of three or more corners for a given number of laps.
+
+\paragraph{Relay} holds one position so that the other drones stay within reach of a radio. By default
+it stays until all the others have finished their tasks, so its duration does not have to be guessed.
+
+\paragraph{Camera and radio.} What a drone can see or reach depends on where it really is, so both
+models belong to the physics side (\cref{sec:arch-layers}). Five times per second they report which markers are
+in view and which drones are in radio range. The camera points straight down and sees a circle on
+the ground of radius
+\begin{equation}
+  r_{\text{view}} = h\tan\frac{\theta}{2} ,
+  \label{eq:footprint}
+\end{equation}
+where \(h\) is the height and \(\theta\) the full viewing angle. With the default \(\theta = 60^\circ\)
+a drone at \(10\unit{m}\) sees a circle of radius \(5.8\unit{m}\), which is why a lane spacing
+of \(8\unit{m}\) leaves no gaps. The radio reaches every drone within a fixed distance, \(60\unit{m}\)
+by default. Survey coverage is scored with the drone's \emph{estimated} position, as a real survey
+would be; whether a marker is in view depends on the true one.
+
+% ==================================================================================================
+\section{Fleet files and the setup screen}\label{sec:fleet-setup}
+
+A fleet file holds the formation, the deployment point, the weather, the markers, and a name, a pad and
+a role for each drone. It is checked completely before anything flies. Unknown names, pads too
+close together, or a relay with nobody to wait for produce a message that says what is wrong and in
+which drone. \Cref{app:fleets} explains the format.
+
+The same settings can be edited in the 3D window before the flight (\cref{fig:shot-setup}). The
+screen shows the fleet's settings, those of one drone at a time, and a map with the pads, the formation
+at the deployment point and the work areas. Every change is checked immediately. While something is
+invalid, the start button is disabled and the reason is shown. Fleets can be loaded from and
+saved to files, so the screen and the files are interchangeable.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.92\linewidth]{shot_setup}
+\caption[Fleet setup screen]{The setup screen with the demonstration fleet loaded.}
+\label{fig:shot-setup}
+\end{figure}
+
+\begin{decision}{The form's logic knows nothing about graphics}
+The rows, editing rules, validation, loading and saving live in a module without any graphics
+imports, and the 3D layer only draws the rows and passes on keys and clicks. The behaviour of the
+screen can therefore be tested like any other code, and the form cannot accept a fleet that the file
+loader would reject, because both use the same validation.
+\end{decision}
