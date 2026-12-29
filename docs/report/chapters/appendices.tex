@@ -92,22 +92,27 @@ y north) and headings are degrees, as in mission files. The demonstration fleet 
 \begin{tabularx}{\linewidth}{@{}l X l@{}}
 \toprule
 \textbf{Key} & \textbf{Meaning} & \textbf{Default} \\ \midrule
-\code{formation: type} & \code{line}, \code{column}, \code{wedge}, \code{echelon}, \code{box} or \code{circle} & \code{wedge} \\
+\code{formation: type} & \code{line}, \code{column}, \code{wedge}, \code{echelon}, \code{box}, \code{circle}, or \code{none} & \code{wedge} \\
 \code{formation: spacing} & distance between neighbouring slots, 2--50\,m & 4\,m \\
 \code{formation: altitude} & formation height and lowest working layer, 3--100\,m & 10\,m \\
 \code{formation: heading} & direction the formation faces & \(90^\circ\) (north) \\
 \code{formation: speed} & speed in formation, 0.5--4\,m/s & 3\,m/s \\
 \code{formation: layer\_spacing} & height between working layers, 1.5--20\,m & 2\,m \\
+\code{min\_distance} & distance the drones keep by avoiding each other, 1--20\,m & 2\,m or off (\cref{sec:fleet-avoidance}) \\
 \code{deploy\_at} & where the formation splits up & above the pads \\
 \code{drones} & one or more entries with \code{pad}, and optionally \code{name} and \code{role} & required \\
 \code{markers} & named stationary points that a search can find & none \\
 \code{environment} & \code{wind}, \code{gusts}, \code{altitude} & parameter file \\
 \code{radio\_range}, \code{camera\_fov} & payload models & 60\,m, \(60^\circ\) \\
-\code{time\_limit} & longest flight, in simulated time & 600\,s, more for tall stacks \\
+\code{time\_limit} & longest flight, in simulated time & 600\,s, more for tall stacks and long tasks \\
 \code{physics\_hz}, \code{firmware\_hz} & loop rates & 500, 250\,Hz \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+The second demonstration, used in \cref{sec:res-crossing}, gives each drone a script:
+
+\lstinputlisting[language=yaml,caption={\code{fleets/crossing\_scripts.yaml}}]{../../fleets/crossing_scripts.yaml}
 
 \chapter{Command-Line Interface}\label{app:cli}
 
@@ -159,7 +164,7 @@ simulator with fixed random seeds:
 \begin{lstlisting}[language=bash]
 .venv/Scripts/python docs/report/figures/make_figures.py      # all figures + results.tex
 cd docs/report && latexmk -pdf main.tex                       # this document
-.venv/Scripts/python -m pytest                                # the 306 tests
+.venv/Scripts/python -m pytest                                # the 344 tests
 \end{lstlisting}
 The script writes each figure as a PDF and the numbers quoted in the text as LaTeX macros in
 \code{figures/results.tex}, so the prose cannot drift from the simulator's actual behaviour.

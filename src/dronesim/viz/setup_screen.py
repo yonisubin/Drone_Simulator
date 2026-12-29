@@ -52,8 +52,9 @@ class _RowView(Entity):
         field_x = 0.0 if button else LABEL_WIDTH
         self.box.position, self.box.scale = (field_x, 0, 0), (FIELD_WIDTH, ROW_HEIGHT * 0.86)
         text = row.label if button else row.get()
-        if len(text) > MAX_FIELD_CHARS:
-            text = ".." + text[-MAX_FIELD_CHARS:] if focused else text[:MAX_FIELD_CHARS] + ".."
+        room = MAX_FIELD_CHARS - (3 if row.kind == "choice" else 0)
+        if len(text) > room:
+            text = ".." + text[2 - room:] if focused else text[:room - 2] + ".."
         if row.kind == "choice":
             text = f"< {text} >"
         elif row.kind == "text" and focused:

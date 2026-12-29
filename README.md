@@ -1,6 +1,6 @@
 # Drone Sim
 
-A 3D quadcopter simulator in Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet of any size in formation, computed first and watched afterwards.
+A 3D quadcopter simulator in Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet of any size, in formation or with a script for each drone, computed first and watched afterwards. Drones on their own scripts talk to each other to keep a minimum distance.
 
 The physics covers:
 - gravity

@@ -19,6 +19,8 @@ import numpy as np
 import yaml
 
 from dronesim.fleet.config import (
+    DEFAULT_MIN_DISTANCE,
+    NO_FORMATION,
     FleetConfig,
     fleet_from_dict,
     fleet_to_dict,
@@ -31,6 +33,7 @@ from dronesim.fleet.roles import ROLES, FleetConfigError
 
 PAD_GRID = 3.0      # m between the pads given to newly added drones
 NO_ROLE = "none"
+MAX_STEP_ROWS = 9       # script steps shown at once, around the one being edited
 FORM_MAX_DRONES = 999   # only guards against typing slips; fleet files have no limit
 
 
@@ -72,7 +75,7 @@ def to_text(value) -> str:
     value = _plain(value)
     if not isinstance(value, (list, tuple, dict)):
         return str(value)
-    text = yaml.safe_dump(value, default_flow_style=True, width=10_000).strip()
+    text = yaml.safe_dump(value, default_flow_style=True, width=10_000, sort_keys=False).strip()
     nested = isinstance(value, (list, tuple)) and any(isinstance(v, (list, tuple)) for v in value)
     return text if nested else text[1:-1]
 
@@ -121,7 +124,7 @@ class SetupForm:
             self.fleet, self.error = None, f"drones: type a whole number from 1 to {FORM_MAX_DRONES}"
             return
         try:
-            self.fleet: FleetConfig | None = fleet_from_dict(deepcopy(self.data))
+            self.fleet: FleetConfig | None = fleet_from_dict(self._without_empty_steps(self.data))
             self.error = ""
         except FleetConfigError as e:
             self.fleet, self.error = None, str(e)
@@ -170,8 +173,9 @@ class SetupForm:
             self._number_choice("count", "drones", "fleet", lambda: str(len(d["drones"])),
                                 lambda direction: self._set_count(len(d["drones"]) + direction),
                                 lambda text: self._set_count(self._count_from(text))),
-            self._choice("formation.type", "formation", "fleet", list(FORMATIONS), lambda: f["type"],
-                         lambda v: f.update(type=v)),
+            self._choice("formation.type", "formation", "fleet", [*FORMATIONS, NO_FORMATION], lambda: f["type"],
+                         self._choose_formation),
+            self._text("min_distance", "min gap, m", "fleet", d, "min_distance", optional=True),
             self._text("formation.spacing", "spacing, m", "fleet", f, "spacing"),
             self._text("formation.altitude", "altitude, m", "fleet", f, "altitude"),
             self._text("formation.heading", "heading, deg", "fleet", f, "heading"),
@@ -197,15 +201,62 @@ class SetupForm:
         if kind != NO_ROLE:
             params = drone["role"][kind]
             for name, default in ROLES[kind].defaults.items():
+                if (kind, name) == ("script", "steps"):
+                    continue
                 rows.append(self._text(f"d{self.selected}.{kind}.{name}", name, "drone", params, name,
                                        "list" if isinstance(default, list) else "scalar"))
+            if kind == "script":
+                rows += self._step_rows(params["steps"])
         rows += [
             Row("save", "Save", "button", "actions", press=self.save, enabled=self.fleet is not None),
             Row("start", "SIMULATE AND WATCH", "button", "actions", press=self.start, enabled=self.fleet is not None),
         ]
         return rows
 
+    def _step_rows(self, steps: Any) -> list[Row]:
+        """One row per script step, and an empty one at the end to add another."""
+        if not isinstance(steps, list):
+            return []
+        prefix = f"d{self.selected}.script.step"
+
+        def row(k: int) -> Row:
+            key = f"{prefix}{k + 1}"
+
+            def get() -> str:
+                if self._draft is not None and self._draft[0] == key:
+                    return self._draft[1]
+                step = steps[k] if k < len(steps) else None
+                if isinstance(step, dict) and len(step) == 1 and None in step.values():
+                    step = next(iter(step))
+                return to_text(step)
+
+            def set_value(text: str) -> None:
+                if k == len(steps):
+                    steps.append(None)
+                steps[k] = from_text(text, "dict") if text.strip() else None    # empty = left out
+            return Row(key, f"step {k + 1}", "text", "drone", get=get, set=set_value)
+
+        count = len(steps) + 1
+        number = self.focus.removeprefix(prefix)
+        focused = int(number) - 1 if number.isdecimal() else 0
+        first = min(max(0, focused - MAX_STEP_ROWS // 2), max(0, count - MAX_STEP_ROWS))
+        return [row(k) for k in range(first, min(count, first + MAX_STEP_ROWS))]
+
+    @staticmethod
+    def _without_empty_steps(data: dict) -> dict:
+        data = deepcopy(data)
+        for drone in data["drones"]:
+            script = (drone.get("role") or {}).get("script")
+            if script and isinstance(script["steps"], list):
+                script["steps"] = [step for step in script["steps"] if step is not None]
+        return data
+
     # --- what the rows do -----------------------------------------------------------------------
+
+    def _choose_formation(self, kind: str) -> None:
+        self.data["formation"]["type"] = kind
+        if kind == NO_FORMATION:    # show the distance the drones will keep, ready to be changed
+            self.data.setdefault("min_distance", DEFAULT_MIN_DISTANCE)
 
     def _role_kind(self) -> str:
         role = self.data["drones"][self.selected].get("role")

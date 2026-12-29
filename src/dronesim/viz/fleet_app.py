@@ -224,7 +224,7 @@ class FleetViewer(Entity):
         for i in range(first, min(n, first + PANEL_ROWS)):
             phase = f"LOST: {lost[i]}" if i in lost else phases[i]
             name = c.fleet.drones[i].name
-            lines.append(f"{'>' if i == self.selected else ' '} {name:8s} {phase:10s} {c.report(i)[:44]}")
+            lines.append(f"{'>' if i == self.selected else ' '} {name:8s} {phase:10s} {c.report(i)[:40]}")
         return "\n".join(lines)
 
 

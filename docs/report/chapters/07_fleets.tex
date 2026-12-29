@@ -3,6 +3,8 @@
 The previous chapters describe one drone. This chapter describes how one controller flies
 many of them: how they are arranged into formations, how a fleet mission runs from take-off to
 landing, how the drones are kept apart, and what each drone does once the formation splits up.
+It also covers fleets without a formation, in which every drone follows a script of its own and the drones avoid
+each other by radio (\cref{sec:fleet-scripts,sec:fleet-avoidance}).
 
 Everything about a fleet is decided before take-off, in a fleet file (\cref{app:fleets}) or on the
 setup screen (\cref{sec:fleet-setup}). The flight is computed first and
@@ -170,7 +172,7 @@ instead of reacting to an error that has already grown.
 % ==================================================================================================
 \section{A fleet mission from take-off to landing}\label{sec:fleet-mission}
 
-Every fleet flies the same sequence, whatever its formation and roles. \Cref{fig:fleet-phases} shows
+Every fleet with a formation flies the same sequence, whatever its shape and roles. \Cref{fig:fleet-phases} shows
 it as a height profile and \cref{tab:fleet-phases} describes each phase.
 
 \begin{figure}[ht]
@@ -230,9 +232,9 @@ of active drones. Since a synchronisation point only waits for active drones, th
 instead of waiting for ever. The empty slot stays empty; the others do not close the gap.
 
 % ==================================================================================================
-\section{Keeping the drones apart}\label{sec:fleet-separation}
+\section{Keeping a formation apart}\label{sec:fleet-separation}
 
-The drones have no sensors for detecting each other. They are kept apart by the plan itself, using
+The drones have no sensors for detecting each other. In a formation they are kept apart by the plan itself, using
 one of two kinds of separation at any time:
 \begin{itemize}
   \item \textbf{In formation}, all drones share a height, and their slots are at least the spacing
@@ -253,11 +255,11 @@ The layers add up: with the default settings, the highest of 50 drones works at 
 limits therefore grow with the height of the layer, and a drone above \(20\unit{m}\) first descends to
 \(20\unit{m}\) at full speed before it begins the slow final landing.
 
-\begin{decision}{Separation by plan instead of by avoidance}
+\begin{decision}{In formation, separation by plan instead of by avoidance}
 Avoidance algorithms react to other vehicles at close range. They are hard to tune, and they can
-deadlock or push a drone off its task. Here every path is known before take-off, so conflicts can be
-removed in advance and the result is easy to check: a test only has to measure the closest approach.
-The price is that nothing protects a drone that leaves its plan, for example after a motor failure.
+deadlock or push a drone off its task. A formation doesn't need them: its paths are known before take-off, so conflicts can be
+removed in advance and the result is easy to check. Drones that each follow their own script do need them
+(\cref{sec:fleet-avoidance}).
 \end{decision}
 
 \paragraph{Collisions.} Separation is still checked, on the physics side and with true positions.
@@ -271,7 +273,8 @@ drones closer than that both lose their rotors and fall.
 
 A role turns a few parameters into waypoints and keeps score of its own task. While the drones are
 split up, each one works at its own layer and flies its waypoints with \code{goto} steps, which count
-a waypoint as reached within \(0.6\unit{m}\). \Cref{tab:roles} summarises the four roles.
+a waypoint as reached within \(0.6\unit{m}\). \Cref{tab:roles} summarises the four basic
+roles; the fifth, the script, combines them (\cref{sec:fleet-scripts}).
 
 \begin{table}[ht]
 \centering\small
@@ -356,6 +359,82 @@ a drone at \(10\unit{m}\) sees a circle of radius \(5.8\unit{m}\), which is why 
 of \(8\unit{m}\) leaves no gaps. The radio reaches every drone within a fixed distance, \(60\unit{m}\)
 by default. Survey coverage is scored with the drone's \emph{estimated} position, as a real survey
 would be; whether a marker is in view depends on the true one.
+
+% ==================================================================================================
+\section{A script for every drone}\label{sec:fleet-scripts}
+
+The \code{script} role gives a drone its own list of steps: fly to a point, hover, turn, circle, flip, or carry out
+one of the four roles above. The steps become ordinary mission steps (\cref{sec:fw-missions}), in
+world coordinates. A task inside a script is flown at whatever height the drone has at that point.
+
+Scripts can be used inside a formation, between the split and the regrouping. With the formation type
+\code{none} they stand alone: each drone takes off, carries out its script or role, returns and lands,
+and there are no slots, layers or synchronisation points. The paths may then cross at the same height at any
+moment, and the plan no longer keeps the drones apart.
+
+% ==================================================================================================
+\section{Avoiding each other by radio}\label{sec:fleet-avoidance}
+
+The fleet file sets a minimum distance \(d_{\min}\) between any two drones. It defaults to \(2\unit{m}\) for scripts and for
+fleets without a formation, and is off otherwise. Keeping it is the job of the drones
+themselves. Five times per second each one broadcasts a \emph{beacon} with its estimated position and velocity,
+the velocity it is steering for, the point it is heading to, and its right of way. Drones within radio
+range receive it. Ten times per second each drone compares the velocity its mission asks for with the beacons
+and corrects it if necessary. No central computer is involved.
+
+\paragraph{The rule.} The method is \emph{optimal reciprocal collision avoidance} (ORCA) \cite{vandenberg2011orca},
+in three dimensions. For drones \(i\) and \(j\) with offset \(\vect r = \vect p_j - \vect p_i\), the
+relative velocities that lead closer than \(R\) within a time \(\tau\) form a truncated cone:
+\begin{equation}
+  \mathcal{V}_{ij} = \bigl\{\vect v \;\big|\; \exists\, t \in [0,\tau] :
+  \lVert \vect v\,t - \vect r \rVert < R \bigr\}, \qquad R = d_{\min} + 0.7\unit{m},\quad \tau = 4\unit{s} .
+  \label{eq:orca-cone}
+\end{equation}
+The padding of \(0.7\unit{m}\) absorbs position noise and control error. Let \(\vect u\) be the smallest change that
+moves the relative velocity \(\vect v_i - \vect v_j\) to the edge of this cone, and \(\vect n\) the outward direction there. Drone \(i\)
+may then only choose velocities in the half-space
+\begin{equation}
+  \bigl(\vect v - (\vect v_i + \lambda_{ij}\,\vect u)\bigr)\cdot\vect n \ge 0 ,
+  \qquad \lambda_{ij} + \lambda_{ji} = 1 ,
+  \label{eq:orca-plane}
+\end{equation}
+where \(\lambda\) is its share of the change. Of all velocities allowed by every neighbour, the drone flies the one closest to the
+velocity \(\vect v^{\text{want}}\) its task asks for:
+\begin{equation}
+  \vect v^\star = \arg\min_{\vect v}\ \lVert \vect v - \vect v^{\text{want}} \rVert^2
+  \quad\text{subject to \cref{eq:orca-plane} for all } j .
+  \label{eq:orca-qp}
+\end{equation}
+This small quadratic program is solved exactly. Its constraints are slightly soft, so a drone that is boxed in still gets
+the best compromise.
+
+\paragraph{Right of way.} Between equals, each drone makes half the change. Otherwise the one with
+less right of way makes all of it. In rising order the ranks are: passing by, working on the spot, held up for more than
+\(10\unit{s}\), and unable to dodge, which covers take-off, landing and flips. When two drones want the same
+spot, the one with the lower number goes first. A drone waits for clear air above its pad before
+it takes off or lands, and for clear air all around before a flip.
+
+\paragraph{What the textbook method was missing.} ORCA assumes that vehicles change their velocity instantly and know
+each other's perfectly. With real dynamics and five messages per second, random crowds of drones undercut the distance,
+at first by almost half. Four changes cured it:
+\begin{itemize}
+  \item \textbf{Both sides use the same data.} Each drone may use half of the room between two velocities. If one of
+        them starts from a newer velocity of its own than the one it broadcast, together they use more than there is. Each
+        drone therefore also takes its \emph{own} velocity from its last beacon.
+  \item \textbf{A gap that is too small may only grow.} The usual rule checks only where both drones will be a moment later, so two fast
+        ones could cut past each other.
+  \item \textbf{Reaction time and intentions.} Everything is judged from where the drones will be after the \(0.4\unit{s}\) they
+        need to react. A drone that is about to stop at its goal is avoided there as well.
+  \item \textbf{A tie-break.} When two drones meet exactly head-on, braking is the smallest change for both, and they would wait
+        for ever. Near head-on they therefore pick a side.
+\end{itemize}
+
+\begin{decision}{Optimal at each moment, not overall}
+\Cref{eq:orca-qp} is optimal at each moment, not over the whole flight; a planner that knew every script in
+advance could sometimes find a better order. There is a simple bound on how much better. No avoidance method can beat a drone
+that has the sky to itself, so the time lost against flying alone is the most that perfect planning could recover.
+\Cref{sec:res-crossing} measures it.
+\end{decision}
 
 % ==================================================================================================
 \section{Fleet files and the setup screen}\label{sec:fleet-setup}

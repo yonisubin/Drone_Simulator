@@ -97,13 +97,16 @@ Coordinates are metres from the take-off point: x = east, y = north, z = up. Hea
 
 ## 3. Fleets
 
-One coordinator flies all the drones. They take off, form up, fly to the deployment point together, split up to do their roles, regroup, fly back and land on their own pads. Everything is decided before take-off.
+There are two ways to fly a fleet. In both, everything is decided before take-off:
+- **In formation.** The drones take off, form up, fly to the deployment point together, split up to do their roles, regroup, fly back and land on their own pads.
+- **Each on its own** (`formation: type: none`). Every drone takes off, flies its own script or role, and lands, without waiting for anyone. The drones talk to each other to keep a [minimum distance](#keeping-a-minimum-distance).
 
 | Command | What happens |
 |---|---|
 | `.venv/Scripts/python main.py --mode fleet` | Opens the setup screen |
 | `... --fleet fleets/survey_demo.yaml --setup` | Opens the setup screen with that file loaded |
 | `... --fleet fleets/survey_demo.yaml` | Computes the flight, then shows it |
+| `... --fleet fleets/crossing_scripts.yaml` | The same for five drones with a script each, whose paths cross |
 | `... --fleet fleets/survey_demo.yaml --headless` | Computes the flight without a window and saves it for later |
 
 (`...` stands for `.venv/Scripts/python main.py --mode fleet`.)
@@ -122,6 +125,8 @@ The left column holds the fleet's settings, the middle column one drone at a tim
 - The number of drones, and which drone you are editing, can be typed as well as stepped.
 - **Save** writes `fleets/<name>.yaml`.
 - **SIMULATE AND WATCH** computes the whole flight, then plays it back. Any number of drones works (up to 999 on this screen).
+- `min gap` is the [minimum distance](#keeping-a-minimum-distance) between drones.
+- With the role `script`, every step has its own row. Type into the empty last row to add a step; clear a row to leave that step out. For a long script, a fleet file is easier.
 - A grey button means something is invalid; the reason is shown at the bottom.
 - The radio range, camera angle, time limit and loop rates can only be changed in the file.
 
@@ -129,7 +134,7 @@ The left column holds the fleet's settings, the middle column one drone at a tim
 
 A fleet is never simulated while you watch. The flight is computed first, so playback is smooth whatever the number of drones, and you can skip forward and back. A progress screen shows how far it is. `Enter` ends the flight there and shows that much; `Esc` goes back to the setup screen, or quits if you started from a file.
 
-Expect a wait of roughly 0.13 s per drone for each second of flight: about 1.5 minutes for the demo fleet, and over half an hour for a five-minute flight with 50 drones. It uses one processor core. Every drone also gets its own altitude layer, so 50 drones at the default 2 m gap reach 108 m; a layer gap of 1.5 m, the smallest allowed, makes flights shorter.
+Expect a wait of roughly 0.13 s per drone for each second of flight: about 1.5 minutes for the demo fleet, and over half an hour for a five-minute flight with 50 drones. It uses one processor core. In a formation, every drone also gets its own altitude layer, so 50 drones at the default 2 m gap reach 108 m; a layer gap of 1.5 m, the smallest allowed, makes flights shorter.
 
 ### The two logs
 
@@ -199,19 +204,80 @@ Coordinates are world metres (x = east, y = north). Formations are `line`, `colu
 | `search: {center, radius, lane, speed, expected}` | Expanding square, looking for the stationary `markers`; stops early once `expected` are found (0 = never) | What it found, when and where |
 | `patrol: {perimeter, laps, speed}` | Laps around a polygon | Laps flown |
 | `relay: {position, speed, duration}` | Holds a point as a radio relay; duration 0 = until the others finish | Share of the time the others were in radio range |
-| none | Waits at its slot | |
+| `script: {steps, speed, altitude}` | Its own list of steps, [see below](#a-script-for-each-drone) | Steps done, and the result of each task |
+| none | Waits at its slot (without a formation: stays on its pad) | |
 
-While split up, each drone works at its own altitude (`layer_spacing` apart), so paths can cross safely. Two drones that do touch both fall. If a drone is lost, the rest carry on without it. Rotor wash between drones is not simulated.
+While split up, the drones of a formation work at different altitudes (`layer_spacing` apart), so paths can cross safely. Two drones that do touch both fall. If a drone is lost, the rest carry on without it. Rotor wash between drones is not simulated.
 
-The roles are for observation and communication only. Settings you leave out get a default; the ones you may want to change:
+The roles are for observation and communication only.
+
+#### A script for each drone
+
+```yaml
+name: crossing
+formation: {type: none, altitude: 10}
+min_distance: 3
+radio_range: 80
+drones:
+  - name: C1
+    pad: [0, 0]
+    role:
+      script:
+        steps:
+          - goto: [-20, 40, 10]
+          - survey: {area: [[-20, 25], [0, 45]], lane: 8}
+          - hover: 4
+  - name: C2
+    pad: [5, 0]
+    role:
+      script:
+        speed: 4
+        altitude: 12
+        steps:
+          - goto: {position: [20, 30, 12], heading: 90}
+          - flip: roll
+          - circle: {center: [12, 40], radius: 6, laps: 2}
+```
+
+| Step | What it does |
+|---|---|
+| `goto: [x, y, z]` | Flies to a point, 3 to 100 m high. Long form: `{position, speed, heading}` |
+| `hover: seconds` | Holds the position |
+| `yaw: degrees` | Turns to a heading (0 = east, 90 = north) |
+| `circle: {center, radius, laps, speed, direction, face_center}` | Circles around `[x, y]` at the present height |
+| `flip: roll` or `flip: pitch` | Waits until nobody is near, then flips. Needs 4 m of height |
+| `survey`, `search`, `patrol`, `relay` | A role from the table above, at the present height. `relay` needs a `duration` here |
+
+- Unlike in single-drone missions, coordinates are world metres, not relative to the drone's own start.
+- Take-off, the flight home and landing are added by themselves.
+- `speed` (default 3 m/s) applies to every step that doesn't set its own. `altitude` is the take-off height.
+- Scripts also work inside a formation: they then run between the split and the regrouping.
+- `fleets/crossing_scripts.yaml` is a complete example.
+
+#### Keeping a minimum distance
+
+`min_distance` is how close two drones may come, centre to centre: 1 to 20 m, 2 m if you leave it out. Five times a second each drone tells all others in radio range where it is, how fast it is going and where it is heading. A drone that would come too close changes its velocity by the least that keeps the distance, and returns to its task as soon as it can.
+
+- Drones on equal terms each make half the detour. One that is working on the spot stays, and the one passing goes around. One that is taking off, landing or flipping can't dodge, so all others keep clear of it.
+- If two drones want the same spot, one waits for the other. After 10 s of waiting it asks for right of way.
+- The result lists how often each drone avoided others, and the closest approach of the whole flight. The selected drone's step shows whom it is avoiding.
+- Pads, and slots of a formation, must be 0.7 m further apart than `min_distance`. The radio must reach at least 32.7 m plus `min_distance`. Otherwise the fleet is refused.
+- A formation without scripts doesn't need it, because of the altitude layers. Set `min_distance` to switch it on there too, for the part of the flight where the drones are split up.
+- It is not an absolute guarantee. In a space too small for everyone the drones give way as well as they can, but the distance can be undercut. Check the closest approach at the end.
+
+#### Settings
+
+Settings you leave out get a default; the ones you may want to change:
 
 | Setting | Meaning | Default |
 |---|---|---|
+| `formation: type` | One of the shapes above, or `none` | `wedge` |
 | `formation: spacing` | Distance between neighbours, 2 to 50 m | 4 |
 | `formation: altitude` | Formation height and lowest layer, 3 to 100 m | 10 |
 | `formation: heading` | Direction the formation faces, degrees | 90 (north) |
 | `formation: speed` | 0.5 to 4 m/s | 3 |
 | `formation: layer_spacing` | Height between drones once split up, 1.5 to 20 m | 2 |
+| `min_distance` | Distance the drones keep by avoiding each other, 1 to 20 m | off in formations without scripts, otherwise 2 |
 | `deploy_at` | Where the formation splits up | above the pads |
 | `radio_range`, `camera_fov` | Radio reach in m; camera angle in degrees | 60, 60 |
 | `time_limit` | Longest flight, in simulated seconds | 600 or more, by height |

@@ -141,7 +141,9 @@ Fleets (`src/dronesim/fleet/`):
 - `FleetSimulation` steps one `Simulation` per drone in lockstep (both share `sim.FixedStepLoop`). Gust seed is shared, sensor seed differs per drone. It checks mid-air collisions and calls its `FleetListener` with losses and 5 Hz payload observations.
 - `Coordinator` is that listener, and the only controller. It builds one `Mission` per drone and flies it with a normal `MissionRunner`.
   - It knows only `fc.estimate` plus pad positions, never the true state. What a camera or radio would report comes from `physics/payload.py` through `FleetObservation`.
-  - Separation is by construction: slot spacing in formation, one altitude layer per drone otherwise, and a `Sync` before every switch between the two. Keep that when adding phases.
+  - In formation, separation is by construction: slot spacing in formation, one altitude layer per drone otherwise, and a `Sync` before every switch between the two. Keep that when adding phases.
+  - With `min_distance` set (always for `formation: type: none` and for scripts), each drone's `FleetRunner` also avoids the others by radio beacons while its `Phase(avoid=True)` is on. `fleet/avoidance.py` holds the rule (3D ORCA). Both drones of a pair must compute from the same two beacons, including their own; using fresher own data breaks the distance. Steps in `FleetRunner.CANT_DODGE` have right of way, so precede them with a `WaitClear`.
+  - After changing anything there, test random crowds in the full physics, not only pairs: `tests/test_avoidance.py`.
   - Lost drones are dropped from every `Sync`.
 - Fleets are never flown live. Nothing in `fleet/` may assume a maximum size: keep algorithms polynomial and give timeouts that grow with the layer height. `SMALL_FLEET` only decides drawing detail and default CSVs.
 - A fleet flight has two stages (`fleet/motor_log.py`), run by both the window's `ComputeScreen` and the headless CLI:
@@ -149,7 +151,7 @@ Fleets (`src/dronesim/fleet/`):
   2. `PositionRun` feeds that log to the same physics, without sensors, firmware or coordinator, and gives the position log (`fleet/flight_log.py`).
   - Stage 2 is open loop, so it must be bit-exact: fleet commands are rounded to `COMMAND_STEPS` (16 bits) in the simulation itself, and the log stores the full config. Anything new that changes the physics during a flight (faults, payload drops) must be logged too, or stage 2 diverges; `end_error` checks for that.
   - `FleetReplay` and `ReplayCoordinator` are what `FleetViewer` shows. If the viewer needs something new, record it in the logs (bump their versions).
-- Roles live in `fleet/roles.py`. To add one, subclass `Role`, set `kind`, `defaults`, `setup`, `reset`, `path` and `report`, and add it to `ROLES`; the loader and setup screen pick it up. Roles are non-weapon by decision.
+- Roles live in `fleet/roles.py`. To add one, subclass `Role`, set `kind`, `defaults`, `setup`, `reset`, `path` and `report`, and add it to `ROLES`; the loader and setup screen pick it up. Roles are non-weapon by decision. `Script` chains steps and other roles; add new script steps in `Script._item`, `path` and `steps`.
 - `FleetConfig` validates everything on construction and raises `FleetConfigError`; `fleet_to_dict` is its inverse.
 - The setup form's behaviour is all in `control/fleet_setup.py` (no Ursina); `viz/setup_screen.py` only draws rows and forwards input. Ursina `Text` parses `<...>` as tags, so pass `use_tags=False` for user text.
 - On Linux without a display, run the viewer under `xvfb-run -a -s "-screen 0 1280x720x24"`. In `--keys` scripts for the setup screen, single characters are typed into the focused field.

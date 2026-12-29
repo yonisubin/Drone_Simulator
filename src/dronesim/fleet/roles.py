@@ -2,23 +2,25 @@
 
 A role turns its parameters into mission steps and keeps score of its own task. To add one,
 subclass `Role`, set `kind` and `defaults`, and add it to `ROLES`: the config loader and the
-setup screen pick it up from there.
+setup screen pick it up from there. `Script` chains places, manoeuvres and the other roles.
 
-Positions are world metres (x = east, y = north). Each drone works at its own altitude layer.
+Positions are world metres (x = east, y = north). Each drone works at its own altitude.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 
-from dronesim.control.mission import Goto, Step
+from dronesim.control.mission import Circle, Flip, Goto, Hover, MissionError, Step, Yaw
 
 WAYPOINT_RADIUS = 0.6   # m, how close counts as "reached" while working
 MAX_EXTENT = 200.0      # m, largest side or radius of a work area
+MIN_HEIGHT, MAX_HEIGHT = 3.0, 100.0  # m above the ground
+MAX_TURN_ACCEL = 3.0    # m/s^2 on a circle; the flight controller has 4
 MIN_SPEED, MAX_SPEED = 0.5, 4.0  # m/s; the top leaves margin below the flight controller's limit
 
 
@@ -54,6 +56,8 @@ class RoleContext:
     altitude: float                         # this drone's working altitude, m
     heading: float                          # deg
     others_done: Callable[[], bool]         # every non-relay drone has finished its task
+    patience: float = 0.0                   # s added to timeouts, for giving way to other drones
+    clear: Callable[[], bool] = lambda: True    # nobody is close enough to be bothered by a flip
 
 
 class Role:
@@ -91,7 +95,7 @@ class Role:
     def _legs(self, ctx: RoleContext, path: np.ndarray, cls: type[Goto] = Goto) -> list[Step]:
         lengths = [MAX_EXTENT * 2, *np.linalg.norm(np.diff(path, axis=0), axis=1)]
         return [cls([*ctx.to_local(p), ctx.altitude], speed=self.speed, radius=WAYPOINT_RADIUS,
-                    heading=ctx.heading, timeout=20.0 + 2.0 * length / self.speed)
+                    heading=ctx.heading, timeout=ctx.patience + 20.0 + 2.0 * length / self.speed)
                 for p, length in zip(path, lengths)]
 
     def observe(self, t: float, position: np.ndarray, footprint: float, seen: list[str],
@@ -261,7 +265,7 @@ class _HoldUntil(Step):
 
     def __init__(self, done: Callable[[], bool], duration: float) -> None:
         self.done, self.duration = done, duration
-        self.timeout = float("inf")
+        self.timeout = duration + 1.0 if duration else float("inf")
 
     def update(self, run, dt):
         return run.step_time >= self.duration if self.duration else self.done()
@@ -300,7 +304,176 @@ class Relay(Role):
         return f"others in range {self.in_range / self.samples * 100:.0f}% of the time"
 
 
-ROLES: dict[str, type[Role]] = {cls.kind: cls for cls in (Survey, Search, Patrol, Relay)}
+class _Begin(Step):
+    """Tells a script which of its steps is running."""
+
+    kind = "begin"
+
+    def __init__(self, script: Script, index: int) -> None:
+        self.script, self.index = script, index
+
+    def start(self, run):
+        self.script.current = self.index
+
+
+class WaitClear(Step):
+    """Hold until `clear()`; after the timeout go ahead anyway, and the others have to make room."""
+
+    kind = "wait for clear air"
+    timeout = 60.0
+
+    def __init__(self, clear: Callable[[], bool]) -> None:
+        self.clear = clear
+
+    def update(self, run, dt):
+        return self.clear()
+
+
+class Script(Role):
+    """This drone's own list of steps, flown one after the other.
+
+    goto: [x, y, z] or {position, speed, heading}; hover: seconds; yaw: degrees;
+    circle: {center, radius, laps, speed, direction, face_center}; flip: roll | pitch;
+    or any other role with its parameters. A role is flown at the height the drone has at that point.
+    altitude: take-off height, m; None = the fleet's own altitude.
+    """
+
+    kind = "script"
+    defaults = {"steps": [{"goto": [0, 30, 10]}, {"hover": 3}, {"goto": [20, 30, 10]}], "speed": 3,
+                "altitude": None}
+
+    def setup(self, steps, speed, altitude):
+        self.speed = number(speed, "speed", MIN_SPEED, MAX_SPEED)
+        self.altitude = None if altitude is None else number(altitude, "altitude", MIN_HEIGHT, MAX_HEIGHT)
+        if not isinstance(steps, (list, tuple)) or not steps:
+            raise FleetConfigError("steps must be a list with at least one step")
+        self.items: list[tuple[str, Any]] = []
+        for k, entry in enumerate(steps):
+            try:
+                self.items.append(self._item(entry))
+            except (FleetConfigError, MissionError) as e:
+                raise FleetConfigError(f"step {k + 1}: {e}") from None
+        if not len(self.path()):
+            raise FleetConfigError("the steps never go anywhere: add a goto, a circle or a task")
+
+    def _item(self, entry) -> tuple[str, Any]:
+        """Check one step and bring it into its full form."""
+        if isinstance(entry, str):
+            entry = {entry: None}
+        if not isinstance(entry, dict) or len(entry) != 1:
+            raise FleetConfigError(f"expected 'name: value', got {entry!r}")
+        (kind, value), = entry.items()
+        if kind in ROLES and kind != self.kind:
+            role = make_role({kind: value})
+            if isinstance(role, Relay) and not role.duration:
+                raise FleetConfigError("relay needs a duration inside a script")
+            return kind, role
+        if kind == "goto":
+            p = self._params(kind, value, "position", {"position": None, "speed": self.speed, "heading": None})
+            at = p["position"]
+            if not isinstance(at, (list, tuple)) or len(at) != 3:
+                raise FleetConfigError(f"goto needs [x, y, z], got {at!r}")
+            p["position"] = np.array([number(at[0], "x"), number(at[1], "y"),
+                                      number(at[2], "goto height", MIN_HEIGHT, MAX_HEIGHT)])
+            number(p["speed"], "speed", MIN_SPEED, MAX_SPEED)
+            if p["heading"] is not None:
+                number(p["heading"], "heading")
+        elif kind in ("hover", "wait"):
+            kind, p = "hover", self._params(kind, value, "duration", {"duration": 3})
+            number(p["duration"], "duration", 0.0, 3600.0)
+        elif kind == "yaw":
+            p = self._params(kind, value, "heading", {"heading": None})
+            number(p["heading"], "heading")
+        elif kind == "circle":
+            p = self._params(kind, value, None, {"center": None, "radius": None, "laps": 1, "speed": self.speed,
+                                                 "direction": "ccw", "face_center": False})
+            p["center"] = point(p["center"], "circle center")
+            number(p["radius"], "radius", 1.0, MAX_EXTENT)
+            number(p["laps"], "laps", 0.1, 50.0)
+            number(p["speed"], "speed", MIN_SPEED, MAX_SPEED)
+            if p["speed"] ** 2 / p["radius"] > MAX_TURN_ACCEL:
+                raise FleetConfigError(f"circle is too tight for {p['speed']:g} m/s: use a radius of at least "
+                                       f"{p['speed'] ** 2 / MAX_TURN_ACCEL:.1f} m")
+            Circle(**p)     # checks the rest
+        elif kind == "flip":
+            p = self._params(kind, value, "axis", {"axis": "roll", "direction": 1})
+            number(p["direction"], "direction")
+            Flip(**p)
+        else:
+            known = ["goto", "hover", "yaw", "circle", "flip", *(k for k in ROLES if k != self.kind)]
+            raise FleetConfigError(f"unknown step '{kind}' (known: {', '.join(known)})")
+        return kind, p
+
+    @staticmethod
+    def _params(kind: str, value, short: str | None, defaults: dict) -> dict:
+        """value: {name: value} pairs, or just the value of the parameter `short`."""
+        if value is None:
+            value = {}
+        elif not isinstance(value, dict):
+            if short is None:
+                raise FleetConfigError(f"{kind} needs 'key: value' pairs, got {value!r}")
+            value = {short: value}
+        unknown = set(value) - set(defaults)
+        if unknown:
+            raise FleetConfigError(f"{kind}: unknown {sorted(unknown)} (known: {sorted(defaults)})")
+        return {**defaults, **value}
+
+    def reset(self):
+        self.current = -1       # index of the running step
+        for _, item in self.items:
+            if isinstance(item, Role):
+                item.reset()
+
+    def path(self):
+        places = [np.zeros((0, 2))]
+        for kind, item in self.items:
+            if isinstance(item, Role):
+                places.append(item.path())
+            elif kind == "goto":
+                places.append(item["position"][None, :2])
+            elif kind == "circle":
+                angles = np.linspace(0, 2 * np.pi, 25)
+                places.append(item["center"] + item["radius"] * np.column_stack([np.cos(angles), np.sin(angles)]))
+        return np.vstack(places)
+
+    def steps(self, ctx):
+        out: list[Step] = []
+        height, at = ctx.altitude, None         # where the previous step leaves the drone
+        for k, (kind, item) in enumerate(self.items):
+            out.append(_Begin(self, k))
+            if isinstance(item, Role):
+                out += item.steps(replace(ctx, altitude=height))
+                at = item.path()[-1]
+            elif kind == "goto":
+                target = np.array([*ctx.to_local(item["position"][:2]), item["position"][2]])
+                here = target[:2] if at is None else item["position"][:2] - at
+                length = float(np.linalg.norm(here)) + abs(target[2] - height) + (MAX_EXTENT if at is None else 0)
+                out.append(Goto(target, speed=item["speed"], radius=WAYPOINT_RADIUS, heading=item["heading"],
+                                timeout=ctx.patience + 20.0 + 2.0 * length / item["speed"]))
+                height, at = float(target[2]), item["position"][:2]
+            elif kind == "circle":
+                circle = Circle(**{**item, "center": [*ctx.to_local(item["center"]), height]})
+                circle.timeout += ctx.patience + MAX_EXTENT
+                out.append(circle)
+                at = item["center"]
+            elif kind == "flip":
+                out += [WaitClear(ctx.clear), Flip(**item)]
+            else:
+                out.append({"hover": Hover, "yaw": Yaw}[kind](**item))
+        out.append(_Begin(self, len(self.items)))
+        return out
+
+    def observe(self, t, position, footprint, seen, linked):
+        if 0 <= self.current < len(self.items) and isinstance(self.items[self.current][1], Role):
+            self.items[self.current][1].observe(t, position, footprint, seen, linked)
+
+    def report(self):
+        done = [f"{max(0, self.current)}/{len(self.items)} steps"]
+        return ", ".join(done + [f"{kind} {item.report()}" for k, (kind, item) in enumerate(self.items)
+                                 if isinstance(item, Role) and k <= self.current])
+
+
+ROLES: dict[str, type[Role]] = {cls.kind: cls for cls in (Survey, Search, Patrol, Relay, Script)}
 
 
 def make_role(data) -> Role | None:

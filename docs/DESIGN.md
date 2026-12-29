@@ -179,6 +179,7 @@ src/dronesim/
     formations.py    slot geometry and slot assignment
     roles.py         survey, search, patrol, relay
     simulation.py    FleetSimulation: drones in lockstep, collisions
+    avoidance.py     drones keep a minimum distance by radio (ORCA)
     coordinator.py   the one controller: missions, syncs, supervision
     motor_log.py     stage 1 log (motor power) and stage 2 (positions from it)
     flight_log.py    position log and its playback
@@ -578,7 +579,7 @@ A fleet is several complete single-drone simulations sharing a clock, not a simp
 
 **One controller.** The `Coordinator` acts as a ground station. It gives every drone an ordinary mission and flies it with an ordinary `MissionRunner`, so fleets reuse the step machinery of section 5.6. It never sees the true state: a drone's world position is its own estimate plus its known pad position. That leaves the home-averaging error of a few centimetres between drones, which is part of the measured formation error.
 
-**Separation** is guaranteed by the plan instead of by avoidance logic:
+**Separation in formation** is guaranteed by the plan instead of by avoidance logic:
 - In formation, slots are at least `spacing` apart horizontally.
 - At all other times each drone has its own altitude layer, `layer_spacing` apart, so horizontal paths may cross freely.
 - Drones change between the two only vertically, over their own slot, and only after a `Sync` step has confirmed that everyone has arrived.
@@ -586,6 +587,21 @@ A fleet is several complete single-drone simulations sharing a clock, not a simp
 Drones that still come within one airframe width of each other lose their rotors and fall. Rotor wash is not modelled, so flying one drone right below another is more benign here than in reality.
 
 **Moving in formation.** The formation centre follows a trapezoidal speed profile along a straight line. Every drone tracks `centre(t) + slot offset` with velocity and acceleration feed-forward, timed from the moment the shared `Sync` opened. Slots are assigned with the Hungarian algorithm, which finds the least total travel exactly in about n³ steps. Trying every permutation, as the first version did, stops being possible at around ten drones.
+
+**Scripts and no formation.** The `script` role chains places, manoeuvres and other roles into one list of ordinary mission steps. With formation type `none` there are no slots, layers or `Sync` steps: each drone's mission is take-off, task, return, landing. Paths then cross at any height, so the drones have to keep apart themselves.
+
+**Avoidance by radio** (`fleet/avoidance.py`) runs on each drone, not in a central planner. With the 5 Hz observations every drone broadcasts a beacon: position and velocity estimate, the velocity it is steering for, its goal, and its right of way. Ten times a second a `FleetRunner` computes the velocity its mission step would ask for and lets `safe_velocity` correct it. The mission steps themselves know nothing about it.
+- The rule is ORCA (optimal reciprocal collision avoidance, van den Berg et al. 2011) in 3D. For each other drone it gives a plane in velocity space; the allowed side keeps the pair `min_distance + 0.7 m` apart for the next 4 s if both do their share. The drone takes the allowed velocity closest to the wanted one. That small projection problem is solved exactly, with soft constraints so that an answer exists even when a drone is boxed in.
+- "Optimal" means the smallest change at each moment, not the best route overall. Flying alone is a lower bound for any avoidance method, so the time lost against it (measured in the report's results chapter) is also the most a perfect planner could still gain.
+- Shares are ½ each between equals. Otherwise the lower rank does everything: moving < working on the spot < held up for more than 10 s < can't dodge (take-off, landing, flip). Two drones with the same goal go in order of their number.
+
+Four things had to be added before the distance really held; each was found by random crowds that undercut it:
+- **Both sides must use the same data.** Each drone may use up half the room between the two velocities. If one works from a newer own velocity than the one it broadcast, the two together use more than there is. So a drone also reads its *own* last beacon.
+- **Too close means "never narrow the gap".** The usual rule for this case only looks at where both will be a moment later, so two fast drones could cut past each other. Now the gap itself must grow.
+- **Reaction time.** A drone needs about 0.4 s to reach a new velocity, so everything is judged from where both will be by then. A drone about to stop at its goal is also avoided there.
+- **Exactly head-on, braking is the smallest change**, and both would wait for ever. Within about 6° of head-on they pick a side.
+
+A drone also waits for clear air above its pad before it takes off or lands, because it can't dodge on the way.
 
 **Roles** turn parameters into waypoints and keep score from 5 Hz observations. The camera footprint is a circle of radius `h tan(fov/2)` and the radio has a fixed range. Both are evaluated on the physics side (`physics/payload.py`), because they depend on where the drone really is.
 
@@ -657,4 +673,5 @@ Visual correctness, which no unit test can check, was verified by running the vi
 - **The FC can't fly on three motors.** That needs a dedicated failure mode that gives up yaw control.
 - **The battery** has a linear voltage curve and no temperature effects. Battery voltage isn't one of the sensor readings, so the FC can't compensate for sag directly.
 - **Python performance:** the full stack costs about 0.17 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control) and 0.7 s for eight (500/250 Hz), measured in a Linux container. That's comfortable for flying one drone in real time, but nowhere near a compiled simulator. Fleets are computed first for that reason, and the wait grows with drones × flight time.
+- **Avoidance is local.** It looks 4 s ahead and doesn't plan routes, so it isn't globally optimal, and in a space too small for all drones the minimum distance can be undercut. Radio messages arrive instantly and are never lost within range. Falling drones are not avoided.
 - **Python missions are fixed lists**, built before takeoff; they can't make decisions mid-flight.

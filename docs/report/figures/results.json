@@ -61,5 +61,13 @@
   "speed_fifty_drones": 0.21202584254642873,
   "fifty_drones_wait": 33.137265285999995,
   "open_loop_drift": 10.834122385512401,
-  "cost_fifty_positions": 1.911046849400007
+  "cost_fifty_positions": 1.911046849400007,
+  "crossing_outcome": "complete",
+  "crossing_min_distance": 3,
+  "crossing_closest": 3.356960403477349,
+  "crossing_time": 97.89999999995324,
+  "crossing_dodges": 19,
+  "crossing_extra_time": 0.9311950336278185,
+  "crossing_extra_distance": 0.3404841412278925,
+  "crossing_worst_delay": 3.700000000004522
 }

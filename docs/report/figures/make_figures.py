@@ -680,6 +680,72 @@ def fig_fleet():
     RESULTS["fleet_transit_time"] = released["deployed"] - released["formed up"]
 
 
+def fig_crossing():
+    """Five scripted drones that cross each other's paths: tracks, distance kept, and what dodging costs."""
+    from dronesim.fleet.config import load_fleet
+    from dronesim.fleet.coordinator import build_fleet
+
+    fleet = load_fleet(ROOT / "fleets" / "crossing_scripts.yaml")
+
+    def fly(which):
+        """(times, tracks, time each drone lands, metres each flew, simulation, coordinator)"""
+        sim, coordinator = build_fleet(which, CFG)
+        n = len(which.drones)
+        t, tracks, landed = [0.0], [sim.positions], [None] * n
+        while not coordinator.finished and sim.time < which.max_time:
+            sim.run_for(0.1)
+            t.append(sim.time)
+            tracks.append(sim.positions)
+            for i, runner in enumerate(coordinator.runners):
+                if landed[i] is None and runner.status == "complete":
+                    landed[i] = sim.time
+        tracks = np.array(tracks)
+        flown = np.linalg.norm(np.diff(tracks, axis=0), axis=2).sum(axis=0)
+        return np.array(t), tracks, np.array(landed), flown, sim, coordinator
+
+    t, tracks, landed, flown, sim, coordinator = fly(fleet)
+    alone = [fly(replace(fleet, drones=(d,))) for d in fleet.drones]
+    n = len(fleet.drones)
+    distance = np.linalg.norm(tracks[:, :, None] - tracks[:, None], axis=3)
+    airborne = tracks[:, :, 2] > 0.3
+    distance[~(airborne[:, :, None] & airborne[:, None])] = np.nan
+    a_, b_ = np.triu_indices(n, k=1)
+    nearest = np.nanmin(np.where(np.isnan(distance[:, a_, b_]), np.inf, distance[:, a_, b_]), axis=1)
+    colors = [*C, "#7a5cc2"]
+
+    fig, (a, b) = plt.subplots(2, 1, figsize=(WIDTH, 6.6), height_ratios=(2.1, 1))
+    for i, d in enumerate(fleet.drones):
+        solo = alone[i][1][:, 0]
+        a.plot(solo[:, 0], solo[:, 1], color=colors[i], lw=4, alpha=0.2, solid_capstyle="butt")
+        a.plot(tracks[:, i, 0], tracks[:, i, 1], color=colors[i], lw=1.1, label=d.name)
+    a.plot(*coordinator.pads.T, "s", color=INK, ms=4, label="pads")
+    a.set_aspect("equal")
+    a.set_xlabel("east (m)")
+    a.set_ylabel("north (m)")
+    a.set_title("Ground tracks: with the others (thin) and flying alone (pale)", loc="left")
+    a.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    b.plot(t[np.isfinite(nearest)], nearest[np.isfinite(nearest)], color=C[0])
+    b.axhline(fleet.min_distance, color=C[1], ls="--", lw=1.2)
+    b.text(t[-1], fleet.min_distance - 0.25, "minimum distance", ha="right", va="top", color=C[1], fontsize=8)
+    b.set_xlim(0, t[-1])
+    b.set_ylim(0, 15)
+    b.set_xlabel("time (s)")
+    b.set_ylabel("distance (m)")
+    b.set_title("Distance between the two closest drones", loc="left")
+    fig.tight_layout()
+    save(fig, "crossing")
+
+    solo_time, solo_flown = sum(x[2][0] for x in alone), sum(x[3][0] for x in alone)
+    RESULTS["crossing_outcome"] = "complete" if coordinator.finished and not coordinator.lost else "incomplete"
+    RESULTS["crossing_min_distance"] = fleet.min_distance
+    RESULTS["crossing_closest"] = sim.min_separation
+    RESULTS["crossing_time"] = sim.time
+    RESULTS["crossing_dodges"] = sum(r.times_avoided for r in coordinator.runners)
+    RESULTS["crossing_extra_time"] = (landed.sum() / solo_time - 1) * 100
+    RESULTS["crossing_extra_distance"] = (flown.sum() / solo_flown - 1) * 100
+    RESULTS["crossing_worst_delay"] = float(max(landed[i] - alone[i][2][0] for i in range(n)))
+
+
 def fig_open_loop():
     """How far a drone strays if the power of one motor in its motor log is off by one part in ten million."""
     from dronesim.fleet.config import fleet_from_dict
@@ -742,7 +808,7 @@ def main():
         RESULTS.update(json.loads(results_path.read_text()))
     figures = (fig_motor, fig_atmosphere, fig_ground_effect, fig_gusts, fig_free_fall, fig_integrators,
                fig_raw_instability, fig_roll_step, fig_bias, fig_hover, fig_wind_step, fig_circle,
-               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_open_loop,
+               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_crossing, fig_open_loop,
                fig_fleet_cost)
     wanted = set(sys.argv[1:])  # optional: names like "circle battery" to regenerate only those
     print("generating figures...")
@@ -783,6 +849,9 @@ FORMATS = {
     "fleet_patrol_laps": "{:.0f}", "fleet_relay_link": "{:.0f}", "fleet_landing_error_max": "{:.2f}",
     "fleet_transit_time": "{:.0f}", "cost_one_drone": "{:.2f}", "cost_eight_drones": "{:.2f}",
     "speed_one_drone": "{:.1f}", "speed_eight_drones": "{:.1f}", "cost_fifty_drones": "{:.1f}",
+    "crossing_min_distance": "{:.0f}", "crossing_closest": "{:.2f}", "crossing_time": "{:.0f}",
+    "crossing_dodges": "{:.0f}", "crossing_extra_time": "{:.1f}", "crossing_extra_distance": "{:.1f}",
+    "crossing_worst_delay": "{:.1f}",
     "cost_fifty_positions": "{:.1f}", "open_loop_drift": "{:.1f}",
     "speed_fifty_drones": "{:.2f}", "fifty_drones_wait": "{:.0f}",
 }

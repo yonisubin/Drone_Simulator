@@ -48,5 +48,5 @@ def test_ground_texture_repeats_without_a_seam():
 def test_fleet_flight_area_covers_pads_and_work_areas(path):
     fleet = load_fleet(path)
     center, reach = _flight_area(fleet)
-    places = np.vstack([fleet.pads, [fleet.deploy_at], *(d.role.path() for d in fleet.drones if d.role is not None)])
+    places = np.vstack([fleet.pads, [fleet.deploy_at or fleet.pads[0]], *(d.role.path() for d in fleet.drones if d.role is not None)])
     assert np.linalg.norm(places - center, axis=1).max() <= reach + 1e-9

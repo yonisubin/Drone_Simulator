@@ -7,7 +7,7 @@ simulator run made by the figure-generation script or from an assertion in the t
 % ==================================================================================================
 \section{Test strategy and inventory}\label{sec:res-strategy}
 
-The suite contains 306 automated tests (\cref{tab:tests}), 42 of which fly the full closed loop for
+The suite contains 344 automated tests (\cref{tab:tests}), 45 of which fly the full closed loop for
 many simulated seconds and are marked as ``flight'' tests. As described in
 \cref{sec:method-tests}, tests assert physically meaningful outcomes against independent
 references, so that they validate the \emph{model} rather than restating the implementation.
@@ -34,14 +34,15 @@ references, so that they validate the \emph{model} rather than restating the imp
 \code{test\_manual} & 8 & flight modes; take-off; altitude and position hold; yaw; raw-to-angle recovery; landing \\
 \code{test\_mission} & 24 & parsing and validation; example missions; timeouts; flip; raw step; headless CLI \\
 \code{test\_stage8\_tools} & 13 & live tuning; replay accuracy and continuity; plotting; CLI options; the usage guide covers them all \\
-\code{test\_fleet} & 83 & slot geometry for all shapes and sizes; assignment; speed profile; file validation; roles; whole fleets flown \\
+\code{test\_fleet} & 85 & slot geometry for all shapes and sizes; assignment; speed profile; file validation; roles; whole fleets flown \\
 \code{test\_fleet\_simulation} & 5 & pads and shared clock; shared gusts, independent sensors; collisions; reset; pause \\
-\code{test\_fleet\_setup} & 19 & setup form: editing, validation, loading, saving \\
+\code{test\_avoidance} & 33 & avoidance geometry, right of way, script validation; crossing scripts flown with their distance kept \\
+\code{test\_fleet\_setup} & 21 & setup form: editing, validation, loading, saving \\
 \code{test\_flight\_log} & 15 & motor logs and the exact repeat of a flight from them; position logs, playback accuracy, stopping early; tall stacks of layers \\
-\code{test\_terrain} & 6 & scenery flat and clear where drones fly; seamless ground texture \\
+\code{test\_terrain} & 7 & scenery flat and clear where drones fly; seamless ground texture \\
 \code{test\_viz\_smoke} & 7 & viewer modules import; scripted keys; pilot interfaces \\
 \midrule
-\textbf{Total} & \textbf{306} & \\
+\textbf{Total} & \textbf{344} & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -277,6 +278,30 @@ one of 50 drones (\cref{fig:shot-crowd}). All 50 flew their patrols and landed, 
 shows what each drone is doing.}
 \label{fig:shot-fleet}
 \end{figure}
+
+\subsection{Scripted drones that cross each other's paths}\label{sec:res-crossing}
+
+The second demonstration (\code{fleets/crossing\_scripts.yaml}) has no formation. Five drones with five different
+scripts share one piece of sky, most of them at the same height, with a minimum distance of
+\ResCrossingMinDistance\unit{m}. For comparison, each drone also flew its script alone
+(\cref{fig:crossing}).
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{crossing}
+\caption[Five scripted drones avoiding each other]{Five scripted drones avoiding each other. Top: ground tracks; the pale
+lines show the same drones flying alone. Bottom: distance between the two closest airborne drones, cut off at
+\(15\unit{m}\).}
+\label{fig:crossing}
+\end{figure}
+
+All scripts were completed. The drones avoided each other \ResCrossingDodges\ times and never came closer than
+\ResCrossingClosest\unit{m}. Compared with flying alone, the drones needed \ResCrossingExtraTime\,\% more time and flew
+\ResCrossingExtraDistance\,\% further in total; the most delayed one landed \ResCrossingWorstDelay\unit{s} later. That is also the most that any
+better planner could save here.
+
+The cost depends on how crowded the air is, and on scripts that compete for the same spot, where one drone simply has to wait. The tests cover such a case, crossing
+paths with tasks and a flip in between, and scripts inside a formation.
 
 % ==================================================================================================
 \section{Faults}\label{sec:res-faults}

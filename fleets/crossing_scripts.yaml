@@ -1,0 +1,49 @@
+# Five drones, five different scripts, no formation. Their paths cross at the same height on purpose:
+# they broadcast where they are and where they are going, and dodge to stay `min_distance` apart.
+# Coordinates: world metres, x = east, y = north. Headings: degrees, 0 = east, 90 = north.
+name: crossing_scripts
+environment: {wind: [2, 0, 0], gusts: 0.5}
+formation: {type: none, altitude: 10, speed: 3}     # altitude: take-off height unless a script has its own
+min_distance: 3                                     # m, centre to centre
+radio_range: 80
+markers: {hiker: [12, 44]}
+drones:
+  - name: C1                       # out to the west side, then maps a field
+    pad: [0, 0]
+    role:
+      script:
+        steps:
+          - goto: [-20, 40, 10]
+          - survey: {area: [[-20, 25], [0, 45]], lane: 8}
+          - goto: {position: [0, 15, 10], heading: 90}
+          - hover: 4
+  - name: C2                       # looks for the hiker, then flies a circle around the spot
+    pad: [5, 0]
+    role:
+      script:
+        steps:
+          - search: {center: [10, 38], radius: 12, lane: 8, expected: 1}
+          - circle: {center: [12, 44], radius: 6, laps: 1, speed: 2, face_center: true}
+  - name: C3                       # east to west and back, straight through the others
+    pad: [10, 0]
+    role:
+      script:
+        speed: 4
+        steps:
+          - goto: [25, 30, 10]
+          - goto: [-25, 30, 10]
+          - goto: [25, 30, 10]
+  - name: C4                       # laps around the whole area
+    pad: [0, 5]
+    role: {patrol: {perimeter: [[-25, 20], [25, 20], [25, 50], [-25, 50]], laps: 1}}
+  - name: C5                       # shows off in the middle
+    pad: [5, 5]
+    role:
+      script:
+        altitude: 12
+        steps:
+          - goto: [0, 30, 12]
+          - flip: roll
+          - flip: pitch
+          - yaw: 180
+          - hover: 5

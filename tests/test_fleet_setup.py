@@ -156,3 +156,27 @@ def test_any_number_of_drones_can_be_started(form):
     type_into(form, "count", "9")
     form.click("start")
     assert form.start_requested
+
+
+def test_a_script_is_edited_one_step_per_row(form):
+    type_into(form, "min_distance", "2")
+    while form.row("d0.role").get() != "script":
+        form.click("d0.role", +1)
+    assert form.fleet is not None, form.error
+    n = len(form.data["drones"][0]["role"]["script"]["steps"])
+    type_into(form, f"d0.script.step{n + 1}", "circle: {center: [5, 20], radius: 6}")
+    type_into(form, f"d0.script.step{n + 2}", "flip")
+    type_into(form, "d0.script.step2", "")              # emptied: left out of the flight
+    kinds = [kind for kind, _ in form.fleet.drones[0].role.items]
+    assert kinds == ["goto", "goto", "circle", "flip"], form.error
+    form.focus_on("name")
+    assert form.row(f"d0.script.step{n + 2}").get() == "flip"
+    type_into(form, "d0.script.step1", "goto: [1")
+    assert form.fleet is None and "step 1" in form.error
+
+
+def test_choosing_no_formation_shows_the_distance_to_keep(form):
+    while form.fleet.formation.type != "none":
+        form.click("formation.type", +1)
+        assert form.fleet is not None, form.error
+    assert float(form.row("min_distance").get()) == form.fleet.min_distance

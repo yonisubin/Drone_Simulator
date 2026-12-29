@@ -24,10 +24,10 @@ O4 Scripted manoeuvres & YAML and Python missions with ten step types including 
              execution with telemetry. \\
 O5 Visualisation & real-time 3D viewer with display of internal state, live tuning, plots and
              replay. \\
-O6 Verification & 306 automated tests; hover within \ResHoverZMaxErrCm\unit{cm} vertically; attitude
+O6 Verification & 344 automated tests; hover within \ResHoverZMaxErrCm\unit{cm} vertically; attitude
              step to \ResRollFinalCompensated\(^\circ\) for a \(20^\circ\) command; wind lean within the
              estimator's accuracy of the drag-balance prediction; all example missions completed. \\
-O7 Fleets & any number of drones, computed in advance, under one coordinator; six formations, four roles, setup screen;
+O7 Fleets & any number of drones, computed in advance, under one coordinator; six formations, four roles, scripts with mutual avoidance, setup screen;
              slots held within \ResFleetSlotErrorMax\unit{m} in the demonstration, closest approach
              \ResFleetMinSeparation\unit{m}. \\
 \bottomrule
@@ -60,5 +60,5 @@ Natural extensions, roughly in order of value, are:
         waypoints and exploit the existing feed-forward path \cite{mellinger2011minimum}.
   \item \textbf{Interaction.} Gamepad input and missions that can branch on live data.
   \item \textbf{Fleet realism.} Rotor wash between drones, delayed or lost radio messages, and
-        close-range avoidance as a second line of defence behind the plan.
+        a planner that looks for conflicts between scripts before take-off.
 \end{itemize}
