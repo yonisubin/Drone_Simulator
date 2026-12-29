@@ -416,7 +416,7 @@ it takes off or lands, and for clear air all around before a flip.
 
 \paragraph{What the textbook method was missing.} ORCA assumes that vehicles change their velocity instantly and know
 each other's perfectly. With real dynamics and five messages per second, random crowds of drones undercut the distance,
-at first by almost half. Four changes cured it:
+at first by almost half. Six changes cured it:
 \begin{itemize}
   \item \textbf{Both sides use the same data.} Each drone may use half of the room between two velocities. If one of
         them starts from a newer velocity of its own than the one it broadcast, together they use more than there is. Each
@@ -425,6 +425,11 @@ at first by almost half. Four changes cured it:
         ones could cut past each other.
   \item \textbf{Reaction time and intentions.} Everything is judged from where the drones will be after the \(0.4\unit{s}\) they
         need to react. A drone that is about to stop at its goal is avoided there as well.
+  \item \textbf{The closest moment.} Two drones that pass each other fast are apart again after the reaction time. Their distance
+        is therefore judged at its smallest within that time, not at the end of it.
+  \item \textbf{Right of way only as announced.} A drone that others steer around must not speed up towards them beyond what its last beacon
+        said. One that has just taken off waits for its next beacon before it moves on, because until then its neighbours still
+        believe that it cannot dodge.
   \item \textbf{A tie-break.} When two drones meet exactly head-on, braking is the smallest change for both, and they would wait
         for ever. Near head-on they therefore pick a side.
 \end{itemize}

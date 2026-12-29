@@ -7,7 +7,7 @@ simulator run made by the figure-generation script or from an assertion in the t
 % ==================================================================================================
 \section{Test strategy and inventory}\label{sec:res-strategy}
 
-The suite contains 344 automated tests (\cref{tab:tests}), 45 of which fly the full closed loop for
+The suite contains 399 automated tests (\cref{tab:tests}), 47 of which fly the full closed loop for
 many simulated seconds and are marked as ``flight'' tests. As described in
 \cref{sec:method-tests}, tests assert physically meaningful outcomes against independent
 references, so that they validate the \emph{model} rather than restating the implementation.
@@ -18,11 +18,11 @@ references, so that they validate the \emph{model} rather than restating the imp
 \begin{tabularx}{\linewidth}{@{}l r X@{}}
 \toprule
 \textbf{Test module} & \textbf{Tests} & \textbf{What is verified} \\ \midrule
-\code{test\_config} & 3 & configuration loads; motors can lift the vehicle; yaw-balanced layout \\
+\code{test\_config} & 7 & configuration loads; bad files refused; motors can lift the vehicle; yaw-balanced layout \\
 \code{test\_math3d} & 9 & Euler round trips; rotation matrices orthonormal; sign conventions \\
 \code{test\_rigid\_body} & 13 & free fall; torque response; energy and momentum conservation; ground contact, friction, crashes \\
 \code{test\_motor} & 16 & first-order lag; clamping; hover thrust; torque signs on every axis; tipping and yaw \\
-\code{test\_environment} & 21 & ISA tables; hover vs.\ altitude; gravity; drag; terminal velocity; wind shear; gust statistics \\
+\code{test\_environment} & 22 & ISA tables; hover vs.\ altitude; gravity; drag; terminal velocity; wind shear; gust statistics; same gusts after a restart \\
 \code{test\_faults\_battery\_ground\_effect} & 11 & ground effect; motor health; battery voltage and drain; fault compensation \\
 \code{test\_sim} & 7 & control rate; command hold; accumulator; time scale, pause, frame cap; reset \\
 \code{test\_transforms} & 4 & physics-to-viewer coordinate conversion \\
@@ -32,17 +32,17 @@ references, so that they validate the \emph{model} rather than restating the imp
 \code{test\_sensors\_estimator} & 8 & sensor statistics and rates; alignment; bias learning; recovery; in-flight accuracy \\
 \code{test\_flight\_controller} & 10 & hover, attitude step, wind, gusts, goto, yaw, thin air, landing, knock recovery \\
 \code{test\_manual} & 8 & flight modes; take-off; altitude and position hold; yaw; raw-to-angle recovery; landing \\
-\code{test\_mission} & 24 & parsing and validation; example missions; timeouts; flip; raw step; headless CLI \\
-\code{test\_stage8\_tools} & 13 & live tuning; replay accuracy and continuity; plotting; CLI options; the usage guide covers them all \\
+\code{test\_mission} & 40 & parsing and validation; example missions; timeouts; flip; raw step; headless CLI \\
+\code{test\_stage8\_tools} & 18 & live tuning; recording and saving when something goes wrong; replay accuracy and continuity; plotting; CLI options; the usage guide covers them all \\
 \code{test\_fleet} & 85 & slot geometry for all shapes and sizes; assignment; speed profile; file validation; roles; whole fleets flown \\
 \code{test\_fleet\_simulation} & 5 & pads and shared clock; shared gusts, independent sensors; collisions; reset; pause \\
-\code{test\_avoidance} & 33 & avoidance geometry, right of way, script validation; crossing scripts flown with their distance kept \\
-\code{test\_fleet\_setup} & 21 & setup form: editing, validation, loading, saving \\
+\code{test\_avoidance} & 36 & avoidance geometry, right of way, script validation; crossing scripts flown with their distance kept \\
+\code{test\_fleet\_setup} & 47 & setup form: editing, validation, nonsense input, loading, saving \\
 \code{test\_flight\_log} & 15 & motor logs and the exact repeat of a flight from them; position logs, playback accuracy, stopping early; tall stacks of layers \\
 \code{test\_terrain} & 7 & scenery flat and clear where drones fly; seamless ground texture \\
 \code{test\_viz\_smoke} & 7 & viewer modules import; scripted keys; pilot interfaces \\
 \midrule
-\textbf{Total} & \textbf{344} & \\
+\textbf{Total} & \textbf{399} & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -302,10 +302,11 @@ better planner could save here.
 
 \paragraph{Random crowds.} A demonstration chosen by hand proves little, so \ResCrowdCount\ random crowds were flown as well, in
 \(4\unit{m/s}\) of wind with \(1\unit{m/s}\) gusts and the same minimum distance. In eight of them, 8 drones each visit four random points in a
-\(36\times36\unit{m}\) area; in the other three, 10 drones each visit six points in \(40\times40\unit{m}\). All drones completed every
-step in \ResCrowdComplete\ of the \ResCrowdCount\ crowds. The closest approaches were \ResCrowdLooseClosest\unit{m} and
-\ResCrowdTightClosest\unit{m} respectively, so in the tightest space the \(3\unit{m}\) were missed by a few centimetres: the minimum is a target
-that the drones keep very closely, not a guarantee. The three crowds of ten lost between \ResCrowdTightExtraMin\,\% and
+\(36\times36\unit{m}\) area; in three, 10 drones each visit six points in \(40\times40\unit{m}\); and in the
+other twelve, 10 drones each visit four points in only \(20\times20\unit{m}\). All drones completed every
+step in \ResCrowdComplete\ of the \ResCrowdCount\ crowds. The closest approaches were \ResCrowdLooseClosest\unit{m},
+\ResCrowdTightClosest\unit{m} and \ResCrowdPackedClosest\unit{m} respectively, so the \(3\unit{m}\) held in every crowd. This is evidence, not
+a proof: a space can always be made too small for the drones in it. The three crowds of ten lost between \ResCrowdTightExtraMin\,\% and
 \ResCrowdTightExtraMax\,\% of time against flying alone.
 
 The cost therefore depends on how crowded the air is, and also on scripts that compete for the same spot, where one drone simply has to wait. The tests cover such a case, crossing

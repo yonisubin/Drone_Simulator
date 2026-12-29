@@ -346,7 +346,7 @@ Wind is the sum of three parts:
 
 **Why Ornstein–Uhlenbeck and not the Dryden model?** Dryden turbulence filters are the aerospace standard, but they need airspeed-dependent shaping filters per axis. Ornstein–Uhlenbeck gives the two properties that matter for flying a small quad: realistic magnitude and realistic smoothness (gusts that build and fade over seconds, not white noise). It is also trivially testable; the tests check the measured σ and mean over 200,000 samples.
 
-Gusts are **seeded** (`environment.wind.seed`), so every run is reproducible. That's essential for tests and for comparing controller tunings.
+Gusts are **seeded** (`environment.wind.seed`), so every run is reproducible, also after a restart with `Backspace`. That's essential for tests and for comparing controller tunings.
 
 ### 4.5 Drag and damping
 
@@ -595,21 +595,24 @@ Drones that still come within one airframe width of each other lose their rotors
 - "Optimal" means the smallest change at each moment, not the best route overall. Flying alone is a lower bound for any avoidance method, so the time lost against it (measured in the report's results chapter) is also the most a perfect planner could still gain.
 - Shares are ½ each between equals. Otherwise the lower rank does everything: moving < working on the spot < held up for more than 10 s < can't dodge (take-off, landing, flip). Two drones with the same goal go in order of their number.
 
-Four things had to be added before the distance really held; each was found by random crowds that undercut it:
+Six things had to be added before the distance really held; each was found by random crowds that undercut it:
 - **Both sides must use the same data.** Each drone may use up half the room between the two velocities. If one works from a newer own velocity than the one it broadcast, the two together use more than there is. So a drone also reads its *own* last beacon.
 - **Too close means "never narrow the gap".** The usual rule for this case only looks at where both will be a moment later, so two fast drones could cut past each other. Now the gap itself must grow.
 - **Reaction time.** A drone needs about 0.4 s to reach a new velocity, so everything is judged from where both will be by then. A drone about to stop at its goal is also avoided there.
+- **The closest moment counts.** Two drones passing each other fast are already apart again after the reaction time, so looking only at that moment missed how close they came on the way. The gap is now judged at its smallest point within the reaction time. Large changes of velocity also count as slower than small ones.
+- **Right of way covers only what was announced.** A drone that others steer around may not speed up towards them beyond what its last beacon said (0.2 m/s of slack), and one that has just stopped being unable to dodge holds still until its next beacon. Before, neighbours that had just taken off could fly at each other for up to 0.2 s with neither giving way.
 - **Exactly head-on, braking is the smallest change**, and both would wait for ever. Within about 6° of head-on they pick a side.
 
 Measured with a 3 m minimum in 4 m/s wind and 1 m/s gusts (`make_figures.py crowds`, all scripts completed):
 
 | Test | Closest approach | Time lost against flying alone |
 |---|---|---|
-| `crossing_scripts.yaml`, 5 drones | 3.36 m (2 m/s wind, 0.5 m/s gusts) | 0.9% |
-| 8 random crowds, 8 drones in 36 × 36 m | 3.19 m | not measured |
-| 3 random crowds, 10 drones in 40 × 40 m | 2.98 m | 6–7% |
+| `crossing_scripts.yaml`, 5 drones | 3.41 m (2 m/s wind, 0.5 m/s gusts) | 1.3% |
+| 8 random crowds, 8 drones in 36 × 36 m | 3.29 m | not measured |
+| 3 random crowds, 10 drones in 40 × 40 m | 3.32 m | 6–10% |
+| 12 random crowds, 10 drones in 20 × 20 m | 3.16 m | not measured |
 
-So the 0.7 m of padding is enough except in the tightest crowds, where it can be used up completely.
+So the 0.7 m of padding was enough every time, with at least 0.16 m to spare.
 
 A drone also waits for clear air above its pad before it takes off or lands, because it can't dodge on the way.
 
@@ -683,5 +686,5 @@ Visual correctness, which no unit test can check, was verified by running the vi
 - **The FC can't fly on three motors.** That needs a dedicated failure mode that gives up yaw control.
 - **The battery** has a linear voltage curve and no temperature effects. Battery voltage isn't one of the sensor readings, so the FC can't compensate for sag directly.
 - **Python performance:** the full stack costs about 0.17 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control) and 0.7 s for eight (500/250 Hz), measured in a Linux container. That's comfortable for flying one drone in real time, but nowhere near a compiled simulator. Fleets are computed first for that reason, and the wait grows with drones × flight time.
-- **Avoidance is local.** It looks 4 s ahead and doesn't plan routes, so it isn't globally optimal, and in a space too small for all drones the minimum distance can be undercut. Radio messages arrive instantly and are never lost within range. Falling drones are not avoided.
+- **Avoidance is local.** It looks 4 s ahead and doesn't plan routes, so it isn't globally optimal, and in a space too small for all drones the minimum distance could still be undercut, although no tested crowd did. Radio messages arrive instantly and are never lost within range. Falling drones are not avoided.
 - **Python missions are fixed lists**, built before takeoff; they can't make decisions mid-flight.

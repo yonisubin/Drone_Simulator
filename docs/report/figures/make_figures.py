@@ -35,7 +35,6 @@ from dronesim.firmware.flight_controller import FlightController, Setpoint  # no
 from dronesim.firmware.params import firmware_params  # noqa: E402
 from dronesim.headless import fly_mission_headless  # noqa: E402
 from dronesim.math3d import quat_from_euler, quat_to_euler, quat_to_rotmat, tilt_angle  # noqa: E402
-from dronesim.physics.battery import Battery  # noqa: E402
 from dronesim.physics.environment import Environment, isa_density  # noqa: E402
 from dronesim.physics.motor import MotorArray  # noqa: E402
 from dronesim.physics.rigid_body import RigidBody, RigidBodyState  # noqa: E402
@@ -615,9 +614,8 @@ def fig_fleet():
 
     fleet = load_fleet(ROOT / "fleets" / "survey_demo.yaml")
     sim, coordinator = build_fleet(fleet, CFG)
-    n = len(fleet.drones)
     t, tracks, slot_errors = [], [], []
-    while not coordinator.finished and not coordinator.lost and sim.time < fleet.time_limit:
+    while not coordinator.finished and not coordinator.lost and sim.time < fleet.max_time:
         sim.run_for(0.1)
         t.append(sim.time)
         tracks.append(sim.positions)
@@ -787,16 +785,18 @@ def fig_crowds():
 
     loose = [(seed, 8, 18.0, 4, 7.0) for seed in range(100, 108)]
     tight = [(seed, 10, 20.0, 6, 8.0) for seed in (1, 2, 3)]
-    jobs = [(*c, None) for c in tight + loose] + [(*c, i) for c in tight for i in range(c[1])]
+    packed = [(seed, 10, 10.0, 4, 8.0) for seed in range(41, 53)]
+    jobs = [(*c, None) for c in packed + tight + loose] + [(*c, i) for c in tight for i in range(c[1])]
     with Pool(4) as pool:
         results = dict(zip(jobs, pool.map(fly_crowd, jobs, chunksize=1)))
     extra = [(sum(results[*c, None][1]) / sum(results[*c, i][1][0] for i in range(c[1])) - 1) * 100 for c in tight]
     RESULTS["crowd_loose_closest"] = min(results[*c, None][0] for c in loose)
     RESULTS["crowd_tight_closest"] = min(results[*c, None][0] for c in tight)
+    RESULTS["crowd_packed_closest"] = min(results[*c, None][0] for c in packed)
     RESULTS["crowd_tight_extra_min"], RESULTS["crowd_tight_extra_max"] = min(extra), max(extra)
-    RESULTS["crowd_complete"] = sum(results[*c, None][2] for c in loose + tight)
-    RESULTS["crowd_count"] = len(loose + tight)
-    print("  (numbers only)", [(c[0], round(results[*c, None][0], 2), results[*c, None][2]) for c in tight + loose])
+    RESULTS["crowd_complete"] = sum(results[*c, None][2] for c in loose + tight + packed)
+    RESULTS["crowd_count"] = len(loose + tight + packed)
+    print("  (numbers only)", [(c[0], round(results[*c, None][0], 2), results[*c, None][2]) for c in packed + tight + loose])
 
 
 def fig_open_loop():
@@ -905,6 +905,7 @@ FORMATS = {
     "crossing_min_distance": "{:.0f}", "crossing_closest": "{:.2f}", "crossing_time": "{:.0f}",
     "crossing_dodges": "{:.0f}", "crossing_extra_time": "{:.1f}", "crossing_extra_distance": "{:.1f}",
     "crossing_worst_delay": "{:.1f}", "crowd_loose_closest": "{:.2f}", "crowd_tight_closest": "{:.2f}",
+    "crowd_packed_closest": "{:.2f}",
     "crowd_tight_extra_min": "{:.0f}", "crowd_tight_extra_max": "{:.0f}", "crowd_complete": "{:.0f}",
     "crowd_count": "{:.0f}",
     "cost_fifty_positions": "{:.1f}", "open_loop_drift": "{:.1f}",

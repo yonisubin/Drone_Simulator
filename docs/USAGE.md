@@ -95,6 +95,8 @@ Coordinates are metres from the take-off point: x = east, y = north, z = up. Hea
 
 **Python missions** (`missions/square.py`) define `mission(m)` and call the same steps, `m.takeoff(5)`, `m.goto([5, 0, 5], speed=2)` and so on, so you can use loops.
 
+Values that can't be flown, such as a speed of 0 or a negative one, are refused before take-off, and the message names the step.
+
 ## 3. Fleets
 
 There are two ways to fly a fleet. In both, everything is decided before take-off:
@@ -263,10 +265,10 @@ drones:
 - The result lists how often each drone avoided others, and the closest approach of the whole flight. The selected drone's step shows whom it is avoiding.
 - Pads, and slots of a formation, must be 0.7 m further apart than `min_distance`. The radio must reach at least 32.7 m plus `min_distance`. Otherwise the fleet is refused.
 - A formation without scripts doesn't need it, because of the altitude layers. Set `min_distance` to switch it on there too, for the part of the flight where the drones are split up.
-- Each dodge is the smallest possible at that moment; whole routes are not planned to be optimal. The time lost against flying alone is about 1% in `crossing_scripts.yaml`, and 6–7% for 10 drones in 40 × 40 m.
+- Each dodge is the smallest possible at that moment; whole routes are not planned to be optimal. The time lost against flying alone is 1.3% in `crossing_scripts.yaml`, and 6–10% for 10 drones in 40 × 40 m.
 - The simulated radio is perfect: within range no message is lost or late. Real ones are not.
 - A drone dodges and then carries on with its script; it can't change its plan in flight. If it is held up for too long, it gives up that step, and the result notes it.
-- It is not an absolute guarantee. In a space too small for everyone the drones give way as well as they can, but the distance can be undercut. In tests with a 3 m minimum in wind and gusts, crowds of 8 in 36 × 36 m stayed 3.19 m apart, but one crowd of 10 in 40 × 40 m came to 2.98 m. Set the minimum a little higher than you really need, and check the closest approach at the end.
+- It held in every test: 23 random crowds with a 3 m minimum in wind and gusts, the tightest with 10 drones in 20 × 20 m, never came closer than 3.16 m. It can't be promised for every possible case, because a space can always be too small for the drones in it. Check the closest approach in the result.
 
 #### Settings
 
@@ -299,7 +301,7 @@ There are two kinds of recording to watch (fleets also keep a [motor log](#the-t
 | Good for | Graphs, spreadsheets, replaying one drone | Watching a whole fleet |
 | Made by | Headless missions, headless fleets of up to 8, or `--telemetry FILE` | Every fleet flight, from its motor log |
 
-Add `--telemetry flight.csv` to record a manual, mission or fleet flight. It is written when you close the window, or for fleets once the flight is computed. Fleets write one file per drone, such as `flight_A1.csv`.
+Add `--telemetry flight.csv` to record a manual, mission or fleet flight. It is written when you close the window, or for fleets once the flight is computed. Fleets write one file per drone, such as `flight_A1.csv`. If you restart a flight with `Backspace`, only the last attempt is recorded.
 
 ```bash
 .venv/Scripts/python main.py --mode replay --replay telemetry_demo.csv
@@ -323,7 +325,7 @@ The plot is saved next to the CSV as a PNG; `--out FILE` picks another name and 
 
 These win over the `environment:` block in a mission or fleet file, which in turn wins over the config file.
 
-`config/drone_default.yaml` describes the drone: mass, motors, drag, sensor noise, controller gains. To try a different drone, copy it, edit the copy and pass it with `--config`.
+`config/drone_default.yaml` describes the drone: mass, motors, drag, sensor noise, controller gains. To try a different drone, copy it, edit the copy and pass it with `--config`. It must have 4 motors.
 
 ## 6. All options
 

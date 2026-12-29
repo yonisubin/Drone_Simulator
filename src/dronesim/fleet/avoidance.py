@@ -13,10 +13,10 @@ it is not a search over whole routes.
 
 Added to the published method:
 - Drones can't change their velocity at once, so everything is judged from where they will be after
-  their reaction time (`LAG`).
+  their reaction time (`LAG`), or at their closest moment before that. Big changes take longer.
 - A drone about to stop at its goal is also avoided there, not only on its present course.
 - Right of way (`Rank`): a drone that can't dodge (take-off, landing, flip) has priority over one that
-  waits too long, over one that works on the spot, over one that is passing by.
+  waits too long, over one that works on the spot, over one that is passing by. It covers only what the drone has announced.
 - Two drones that want the same spot take turns: the one with the lower number goes first.
 """
 

@@ -21,7 +21,7 @@ The project is built in stages, following the plan in `docs/PLAN.md`.
   - Regenerate one figure with `python docs/report/figures/make_figures.py circle`, or only the macros with `... none`. Then run `cd docs/report && latexmk -pdf main.tex`, using MiKTeX with biber.
   - `siunitx` is broken on this MiKTeX, so use the report's `\unit{}` macro.
   - On Linux: `apt-get install --no-install-recommends texlive-latex-extra texlive-pictures texlive-bibtex-extra texlive-fonts-recommended texlive-science lmodern latexmk biber`, then `latexmk -pdf main.tex` as above.
-  - `make_figures.py crowds` flies random crowds on 4 processes (about 3 min). Rerun it after changing the avoidance; `docs/DESIGN.md` and `docs/USAGE.md` quote its numbers too.
+  - `make_figures.py crowds` flies random crowds on 4 processes (about 6 min). Rerun it after changing the avoidance; `docs/DESIGN.md` and `docs/USAGE.md` quote its numbers too.
   - `make_figures.py fleet_cost` measures wall time, so run it with nothing else running. Its numbers belong to whichever machine ran it, and the Performance section names that machine.
   - The report quotes test counts per module and in total (Results chapter, abstract, conclusion, appendix); recount them with `pytest --collect-only -q` when tests are added.
   - Copy `main.pdf` to `docs/Drone_Sim_Report.pdf` after rebuilding.
@@ -103,6 +103,7 @@ Command sources:
   - Completion is judged from `fc.estimate`, never from the true state.
   - A step can set `raw_command` to bypass the FC (`Motors`). Its `finish()` calls `fc.engage()`.
   - Coordinates are metres from home, ENU. Headings are degrees with 0 = east, CCW positive.
+  - Constructors check every number with `_number`, so a bad mission is refused at load and never in the air.
   - To add a step type, subclass `Step`, set `kind`, and add it to `STEP_TYPES`. YAML and `MissionBuilder` (the Python API) pick it up automatically.
   - Environment precedence: config file < mission `environment:` block (`wind`, `gusts`, `altitude`) < CLI flags. The helper is `config.with_environment`.
   - `headless.fly_mission_headless` drives a mission without graphics.
@@ -143,7 +144,7 @@ Fleets (`src/dronesim/fleet/`):
 - `Coordinator` is that listener, and the only controller. It builds one `Mission` per drone and flies it with a normal `MissionRunner`.
   - It knows only `fc.estimate` plus pad positions, never the true state. What a camera or radio would report comes from `physics/payload.py` through `FleetObservation`.
   - In formation, separation is by construction: slot spacing in formation, one altitude layer per drone otherwise, and a `Sync` before every switch between the two. Keep that when adding phases.
-  - With `min_distance` set (always for `formation: type: none` and for scripts), each drone's `FleetRunner` also avoids the others by radio beacons while its `Phase(avoid=True)` is on. `fleet/avoidance.py` holds the rule (3D ORCA). Both drones of a pair must compute from the same two beacons, including their own; using fresher own data breaks the distance. Steps in `FleetRunner.CANT_DODGE` have right of way, so precede them with a `WaitClear`.
+  - With `min_distance` set (always for `formation: type: none` and for scripts), each drone's `FleetRunner` also avoids the others by radio beacons while its `Phase(avoid=True)` is on. `fleet/avoidance.py` holds the rule (3D ORCA). Both drones of a pair must compute from the same two beacons, including their own; using fresher own data breaks the distance. A drone with right of way may only do what its last beacon announced (`CREEP`), and distances are judged at the closest moment within `LAG`, not after it. Steps in `FleetRunner.CANT_DODGE` have right of way, so precede them with a `WaitClear`.
   - After changing anything there, test random crowds in the full physics, not only pairs: `tests/test_avoidance.py`.
   - Lost drones are dropped from every `Sync`.
 - Fleets are never flown live. Nothing in `fleet/` may assume a maximum size: keep algorithms polynomial and give timeouts that grow with the layer height. `SMALL_FLEET` only decides drawing detail and default CSVs.
@@ -179,7 +180,7 @@ Fleets (`src/dronesim/fleet/`):
 - Default motor order: 0 = front-right (CCW), 1 = rear-left (CCW), 2 = front-left (CW), 3 = rear-right (CW). A CCW rotor yaws the frame CW, and vice versa. The mixer, physics and HUD labels (`MotorSlot.position_label`) all derive from `motor.layout`.
 - `position[2]` is height above ground, and the ground is the plane z = 0. A crashed body stays frozen until `reset()`, and its rotors are forced to stop (prop strike).
 - All tunable parameters live in `config/drone_default.yaml`: airframe, motors, aero, ground, environment, sensor noise, firmware gains and limits.
-  - `config.py` loads them into frozen dataclasses. Newer sections use the generic `_build`, which rejects missing or unknown keys.
+  - `config.py` loads them into frozen dataclasses with the generic `_build`, which rejects missing or unknown keys. Exactly `MOTOR_COUNT` = 4 motors: recordings, logs and the keyboard count on it.
   - Don't hardcode physical constants or gains in modules.
 - The landscape (`viz/terrain.py`) is scenery and must not contradict the flat physics ground: keep it flat and empty within `clear_radius`. Pass large meshes to Ursina as `array`s (`_mesh`), never as lists.
 - Viz never uses Ursina's Euler `rotation` or `position` for physics objects. Convert through `viz/transforms.py` (`to_ursina`, `panda_matrix_rows`) and `drone_model.set_local_transform`.
