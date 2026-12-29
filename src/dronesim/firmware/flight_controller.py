@@ -31,6 +31,7 @@ from dronesim.firmware.params import FirmwareParams
 from dronesim.firmware.pid import Pid
 from dronesim.hal import SensorReadings
 from dronesim.math3d import (
+    cross3,
     quat_conjugate,
     quat_from_euler,
     quat_from_rotmat,
@@ -258,9 +259,9 @@ class FlightController:
             force[:2] *= max_horizontal / horizontal
         z_b = force / np.linalg.norm(force)
         x_c = np.array([np.cos(self.hold_yaw), np.sin(self.hold_yaw), 0.0])
-        y_b = np.cross(z_b, x_c)
+        y_b = cross3(z_b, x_c)
         y_b /= np.linalg.norm(y_b)
-        x_b = np.cross(y_b, z_b)
+        x_b = cross3(y_b, z_b)
         q_sp = quat_from_rotmat(np.column_stack([x_b, y_b, z_b]))
         body_z = quat_to_rotmat(est.quat)[:, 2]
         return q_sp, max(0.0, float(force @ body_z))
@@ -277,7 +278,7 @@ class FlightController:
     def _rates_to_torque(self, est: Estimate, rate_sp: np.ndarray, dt: float) -> np.ndarray:
         inertia, w = self.af.inertia, est.rates
         alpha = np.array([self.rate_pids[i].update(rate_sp[i], w[i], dt) for i in range(3)])
-        return inertia * alpha + np.cross(w, inertia * w)
+        return inertia * alpha + cross3(w, inertia * w)
 
     def _detect_landing(self, sp: Setpoint, est: Estimate, dt: float) -> None:
         if sp.vertical == "thrust" or sp.horizontal == "rates":

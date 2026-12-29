@@ -1,0 +1,110 @@
+"""Several drones flying at once: one full `Simulation` per drone, stepped in lockstep.
+
+Every drone keeps its own physics, sensors and flight controller. The drones share the gust
+seed, so they all fly in the same air, but each has its own sensor noise and biases.
+
+The fleet also models what only exists between drones: collisions. Two airborne drones closer
+than one airframe width lose their rotors and fall. Rotor wash on other drones is not modelled.
+"""
+
+from __future__ import annotations
+
+from typing import Protocol
+
+import numpy as np
+
+from dronesim.config import DroneConfig
+from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.sim import CommandSource, FixedStepLoop, Simulation
+
+COLLISION_CHECK_INTERVAL = 0.01  # s of sim time
+OBSERVE_INTERVAL = 0.2           # s of sim time between listener.observe() calls
+
+
+class FleetListener(Protocol):
+    """Gets fleet-level events; the coordinator implements this."""
+
+    def reset(self) -> None: ...
+    def drone_lost(self, index: int, t: float, reason: str) -> None: ...
+    def observe(self, fleet: FleetSimulation) -> None: ...
+
+
+class FleetSimulation(FixedStepLoop):
+    def __init__(self, cfg: DroneConfig, sources: list[CommandSource], pads,
+                 listener: FleetListener | None = None) -> None:
+        """pads: one (x, y) start position per source, world ENU, m."""
+        super().__init__()
+        if len(sources) != len(pads) or not sources:
+            raise ValueError("need one pad per command source, and at least one drone")
+        self.cfg = cfg
+        self.dt = cfg.sim.dt
+        self.listener = listener
+        self.collision_distance = 2.0 * (cfg.frame.arm_length + cfg.aero.rotor_radius)
+        self.sims = [
+            Simulation(cfg, source, RigidBodyState(position=np.array([pad[0], pad[1], 0.0])),
+                       sensor_seed=cfg.sensors.seed + i)
+            for i, (source, pad) in enumerate(zip(sources, pads))
+        ]
+        self._collision_every = max(1, round(COLLISION_CHECK_INTERVAL / self.dt))
+        self._observe_every = max(1, round(OBSERVE_INTERVAL / self.dt))
+        self._clear()
+
+    def _clear(self) -> None:
+        self.steps = 0
+        self._accumulator = 0.0
+        self.lost: dict[int, str] = {}  # drone index -> reason
+        self.min_separation = np.inf    # closest two airborne drones have come, m
+
+    def reset(self) -> None:
+        for i in self.lost:
+            self.sims[i].world.drone.motors.health[:] = 1.0  # undo disable()
+        if self.listener is not None:
+            self.listener.reset()
+        for sim in self.sims:
+            sim.reset()
+        self._clear()
+
+    @property
+    def time(self) -> float:
+        return self.sims[0].time
+
+    @property
+    def positions(self) -> np.ndarray:
+        """True positions, (n, 3)."""
+        return np.array([sim.world.drone.state.position for sim in self.sims])
+
+    def disable(self, index: int, reason: str) -> None:
+        """Stop a drone's rotors for good (until reset): it falls and counts as lost."""
+        self.sims[index].world.drone.motors.health[:] = 0.0
+        self._mark_lost(index, reason)
+
+    def _mark_lost(self, index: int, reason: str) -> None:
+        if index not in self.lost:
+            self.lost[index] = reason
+            if self.listener is not None:
+                self.listener.drone_lost(index, self.time, reason)
+
+    def step(self) -> None:
+        for sim in self.sims:
+            sim.step()
+        self.steps += 1
+        if self.steps % self._collision_every == 0:
+            self._check_losses()
+        if self.listener is not None and self.steps % self._observe_every == 0:
+            self.listener.observe(self)
+
+    def _check_losses(self) -> None:
+        for i, sim in enumerate(self.sims):
+            if sim.world.drone.body.crashed:
+                self._mark_lost(i, "crashed")
+        flying = [i for i, sim in enumerate(self.sims)
+                  if i not in self.lost and not sim.world.drone.body.on_ground]
+        if len(flying) < 2:
+            return
+        p = self.positions[flying]
+        a, b = np.triu_indices(len(flying), k=1)
+        distance = np.linalg.norm(p[a] - p[b], axis=1)
+        self.min_separation = min(self.min_separation, float(distance.min()))
+        for k in np.nonzero(distance < self.collision_distance)[0]:
+            self.disable(flying[a[k]], "collision")
+            self.disable(flying[b[k]], "collision")

@@ -16,7 +16,6 @@ import numpy as np
 from dronesim.config import FrameConfig, GroundConfig
 from dronesim.math3d import (
     IDENTITY_QUAT,
-    quat_derivative,
     quat_normalize,
     quat_to_rotmat,
     tilt_angle,
@@ -51,7 +50,7 @@ class RigidBody:
                  state: RigidBodyState | None = None) -> None:
         self.mass = frame.mass
         self.inertia = np.array(frame.inertia)
-        self.inertia_inv = 1.0 / self.inertia
+        self._inertia = tuple(float(v) for v in frame.inertia)
         self.gravity = gravity
         self.ground = ground
         self._crash_tilt = np.radians(ground.crash_tilt_deg)
@@ -65,13 +64,38 @@ class RigidBody:
 
     def _derivative(self, x: np.ndarray, force_body: np.ndarray, torque_body: np.ndarray,
                     force_world: np.ndarray) -> np.ndarray:
-        vel, quat, omega = x[3:6], x[6:10], x[10:13]
-        rot = quat_to_rotmat(quat)
-        accel = (rot @ force_body + force_world) / self.mass
-        accel[2] -= self.gravity
-        # Euler's rotation equation with diagonal inertia: I w' = tau - w x (I w)
-        omega_dot = self.inertia_inv * (torque_body - np.cross(omega, self.inertia * omega))
-        return np.concatenate([vel, accel, quat_derivative(quat, omega), omega_dot])
+        """State derivative for a packed state vector (array form of `_derivative_floats`)."""
+        return np.array(self._derivative_floats(*x.tolist()[3:], force_body.tolist(), torque_body.tolist(),
+                                                force_world.tolist()))
+
+    def _derivative_floats(self, vx, vy, vz, w, x, y, z, p, q, r, force_body, torque_body, force_world):
+        """d/dt of (position, velocity, quaternion, body rates).
+
+        Written out in plain floats: this runs 4 times per physics tick, and numpy's overhead on
+        3-element arrays would dominate the whole simulation.
+        """
+        fx, fy, fz = force_body
+        tx, ty, tz = torque_body
+        wx, wy, wz = force_world
+        ix, iy, iz = self._inertia
+        m = self.mass
+        # accel = (R(q) @ force_body + force_world) / m - g
+        ax = ((1 - 2 * (y * y + z * z)) * fx + 2 * (x * y - w * z) * fy + 2 * (x * z + w * y) * fz + wx) / m
+        ay = (2 * (x * y + w * z) * fx + (1 - 2 * (x * x + z * z)) * fy + 2 * (y * z - w * x) * fz + wy) / m
+        az = (2 * (x * z - w * y) * fx + 2 * (y * z + w * x) * fy + (1 - 2 * (x * x + y * y)) * fz + wz) / m
+        return (
+            vx, vy, vz,
+            ax, ay, az - self.gravity,
+            # q_dot = 1/2 q * (0, omega)
+            0.5 * (-x * p - y * q - z * r),
+            0.5 * (w * p + y * r - z * q),
+            0.5 * (w * q - x * r + z * p),
+            0.5 * (w * r + x * q - y * p),
+            # Euler's rotation equation with diagonal inertia: I w' = tau - w x (I w)
+            (tx - (iz - iy) * q * r) / ix,
+            (ty - (ix - iz) * r * p) / iy,
+            (tz - (iy - ix) * p * q) / iz,
+        )
 
     def step(self, dt: float, force_body=None, torque_body=None, force_world=None) -> None:
         """Advance the body by dt seconds.
@@ -86,13 +110,16 @@ class RigidBody:
         t_b = np.zeros(3) if torque_body is None else np.asarray(torque_body, dtype=float)
         f_w = np.zeros(3) if force_world is None else np.asarray(force_world, dtype=float)
 
-        x = self.state.pack()
-        prev_xy = x[0:2].copy()
-        k1 = self._derivative(x, f_b, t_b, f_w)
-        k2 = self._derivative(x + 0.5 * dt * k1, f_b, t_b, f_w)
-        k3 = self._derivative(x + 0.5 * dt * k2, f_b, t_b, f_w)
-        k4 = self._derivative(x + dt * k3, f_b, t_b, f_w)
-        x = x + (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+        x0 = self.state.pack().tolist()
+        prev_xy = np.array(x0[0:2])
+        forces = f_b.tolist(), t_b.tolist(), f_w.tolist()
+        half = 0.5 * dt
+        k1 = self._derivative_floats(*x0[3:], *forces)
+        k2 = self._derivative_floats(*[x + half * k for x, k in zip(x0[3:], k1[3:])], *forces)
+        k3 = self._derivative_floats(*[x + half * k for x, k in zip(x0[3:], k2[3:])], *forces)
+        k4 = self._derivative_floats(*[x + dt * k for x, k in zip(x0[3:], k3[3:])], *forces)
+        sixth = dt / 6.0
+        x = np.array([a + sixth * (b + 2 * c + 2 * d + e) for a, b, c, d, e in zip(x0, k1, k2, k3, k4)])
         x[6:10] = quat_normalize(x[6:10])
         self.state = RigidBodyState.unpack(x)
 

@@ -55,17 +55,51 @@ class TimedCommandSequence:
         pass
 
 
-class Simulation:
+class FixedStepLoop:
+    """Turns wall-clock frames, or a requested duration, into whole physics ticks.
+
+    Subclasses provide `dt` and `step()`.
+    """
+
+    dt: float
+
+    def __init__(self) -> None:
+        self.time_scale = 1.0
+        self.paused = False
+        self._accumulator = 0.0
+
+    def step(self) -> None:
+        raise NotImplementedError
+
+    def advance(self, real_dt: float) -> int:
+        """Advance by a frame of wall-clock time. Returns the number of physics ticks run."""
+        if self.paused:
+            return 0
+        self._accumulator += min(real_dt, MAX_FRAME_TIME) * self.time_scale
+        n = int(self._accumulator / self.dt)
+        for _ in range(n):
+            self.step()
+        self._accumulator -= n * self.dt
+        return n
+
+    def run_for(self, seconds: float) -> None:
+        """Headless: run a fixed amount of simulated time as fast as possible."""
+        for _ in range(round(seconds / self.dt)):
+            self.step()
+
+
+class Simulation(FixedStepLoop):
     def __init__(self, cfg: DroneConfig, source: CommandSource,
-                 initial_state: RigidBodyState | None = None, seed: int | None = None) -> None:
+                 initial_state: RigidBodyState | None = None, seed: int | None = None,
+                 sensor_seed: int | None = None) -> None:
+        """seed: gusts, sensor_seed: sensor noise and biases (both default to the config's)."""
+        super().__init__()
         self.cfg = cfg
         self.source = source
         self.initial_state = (initial_state or RigidBodyState()).copy()
         self.world = PhysicsWorld(cfg, self.initial_state, seed)
-        self.sensors = SensorSuite(cfg.sensors)
+        self.sensors = SensorSuite(cfg.sensors, sensor_seed)
         self.control_dt = 1.0 / cfg.sim.firmware_hz
-        self.time_scale = 1.0
-        self.paused = False
         self.reset()
 
     def reset(self) -> None:
@@ -75,6 +109,10 @@ class Simulation:
         self.motor_command = np.zeros(self.world.drone.motors.count)
         self.steps = 0
         self._accumulator = 0.0
+
+    @property
+    def dt(self) -> float:
+        return self.world.dt
 
     @property
     def time(self) -> float:
@@ -88,19 +126,3 @@ class Simulation:
             self.motor_command = np.clip(np.asarray(command, dtype=float), 0.0, 1.0)
         self.world.step(self.motor_command)
         self.steps += 1
-
-    def advance(self, real_dt: float) -> int:
-        """Advance by a frame of wall-clock time. Returns the number of physics ticks run."""
-        if self.paused:
-            return 0
-        self._accumulator += min(real_dt, MAX_FRAME_TIME) * self.time_scale
-        n = int(self._accumulator / self.world.dt)
-        for _ in range(n):
-            self.step()
-        self._accumulator -= n * self.world.dt
-        return n
-
-    def run_for(self, seconds: float) -> None:
-        """Headless: run a fixed amount of simulated time as fast as possible."""
-        for _ in range(round(seconds / self.world.dt)):
-            self.step()

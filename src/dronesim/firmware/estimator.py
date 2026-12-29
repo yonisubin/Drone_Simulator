@@ -21,6 +21,7 @@ from dronesim.config import EstimatorConfig
 from dronesim.hal import SensorReadings
 from dronesim.math3d import (
     IDENTITY_QUAT,
+    cross3,
     quat_derivative,
     quat_from_euler,
     quat_normalize,
@@ -159,7 +160,7 @@ class Estimator:
         if a_norm > 1e-6 and abs(a_norm - ref_norm) < cfg.accel_gate:
             measured = r.accel / a_norm
             expected = rot.T @ (reference / ref_norm)
-            tilt_error = np.cross(measured, expected)
+            tilt_error = cross3(measured, expected)
         yaw_error = 0.0
         if self._last_heading is not None:  # latest mag sample, applied every tick
             yaw_error = wrap_angle(self._last_heading - quat_to_euler(q)[2])

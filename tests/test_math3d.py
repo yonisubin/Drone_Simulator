@@ -2,6 +2,8 @@ import numpy as np
 import pytest
 
 from dronesim.math3d import (
+    cross3,
+    quat_derivative,
     quat_from_axis_angle,
     quat_from_euler,
     quat_multiply,
@@ -41,3 +43,14 @@ def test_tilt_angle():
     assert tilt_angle(quat_from_euler(0, 0, 2.0)) == pytest.approx(0.0, abs=1e-7)
     assert tilt_angle(quat_from_axis_angle([1, 1, 0], 0.5)) == pytest.approx(0.5)
     assert tilt_angle(quat_from_euler(np.pi, 0, 0)) == pytest.approx(np.pi)
+
+
+def test_cross3_matches_numpy():
+    rng = np.random.default_rng(0)
+    for a, b in rng.normal(size=(20, 2, 3)):
+        assert cross3(a, b) == pytest.approx(np.cross(a, b))
+
+
+def test_quat_derivative_is_half_q_times_omega():
+    q, w = quat_from_euler(0.3, -0.4, 1.1), np.array([0.5, -2.0, 1.5])
+    assert quat_derivative(q, w) == pytest.approx(0.5 * quat_multiply(q, np.array([0.0, *w])))
