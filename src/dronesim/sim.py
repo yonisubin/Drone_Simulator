@@ -27,7 +27,7 @@ MAX_FRAME_TIME = 0.1
 
 
 class CommandSource(Protocol):
-    def tick(self, t: float, dt: float, sensors: SensorReadings) -> np.ndarray:
+    def tick(self, t: float, dt: float, sensors: SensorReadings | None) -> np.ndarray:
         """Called at the control rate with fresh sensor readings. Returns motor commands in [0, 1]."""
         ...
 
@@ -91,11 +91,14 @@ class FixedStepLoop:
 class Simulation(FixedStepLoop):
     def __init__(self, cfg: DroneConfig, source: CommandSource,
                  initial_state: RigidBodyState | None = None, seed: int | None = None,
-                 sensor_seed: int | None = None) -> None:
-        """seed: gusts, sensor_seed: sensor noise and biases (both default to the config's)."""
+                 sensor_seed: int | None = None, command_steps: int | None = None, with_sensors: bool = True) -> None:
+        """seed: gusts, sensor_seed: sensor noise and biases (both default to the config's).
+        command_steps: motor commands are rounded to this many steps, like on a digital ESC link.
+        with_sensors: False hands the source None instead of readings, for sources that don't look."""
         super().__init__()
         self.cfg = cfg
         self.source = source
+        self.command_steps, self.with_sensors = command_steps, with_sensors
         self.initial_state = (initial_state or RigidBodyState()).copy()
         self.world = PhysicsWorld(cfg, self.initial_state, seed)
         self.sensors = SensorSuite(cfg.sensors, sensor_seed)
@@ -121,8 +124,10 @@ class Simulation(FixedStepLoop):
     def step(self) -> None:
         """One physics tick, running the control loop first when it is due."""
         if self.steps % self.cfg.sim.firmware_divider == 0:
-            self.last_readings = self.sensors.sample(self.world)
+            self.last_readings = self.sensors.sample(self.world) if self.with_sensors else None
             command = self.source.tick(self.world.time, self.control_dt, self.last_readings)
             self.motor_command = np.clip(np.asarray(command, dtype=float), 0.0, 1.0)
+            if self.command_steps:
+                self.motor_command = np.rint(self.motor_command * self.command_steps) / self.command_steps
         self.world.step(self.motor_command)
         self.steps += 1

@@ -99,7 +99,7 @@ performance; \cref{sec:res-performance} shows that the cost is affordable at the
 \begin{decision}{Python rather than C++}
 A compiled language would run the physics far faster and would be closer to real firmware, but
 the purpose of this project is to make the physics and control understandable and easy to modify.
-The full stack nevertheless runs comfortably in real time, even with eight drones
+The full stack nevertheless runs comfortably in real time for one drone
 (\cref{sec:res-performance}). The firmware layer was written in a restricted style
 --- no rendering, no wall-clock time, plain arithmetic on small arrays --- so that it could be
 ported to C for a real microcontroller.

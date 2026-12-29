@@ -1,6 +1,6 @@
 # Drone Sim
 
-A 3D quadcopter simulator in Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet in formation: up to 8 drones live, or any number computed first and watched afterwards.
+A 3D quadcopter simulator in Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet of any size in formation, computed first and watched afterwards.
 
 The physics covers:
 - gravity
@@ -25,7 +25,7 @@ python -m venv .venv
 ```bash
 .venv/Scripts/python main.py --mode manual --flight-mode position                # fly it: X arms, Space climbs, W/A/S/D move
 .venv/Scripts/python main.py --mode mission --mission missions/demo.yaml         # watch a scripted flight
-.venv/Scripts/python main.py --mode fleet                                        # plan a fleet on the setup screen, then fly it
+.venv/Scripts/python main.py --mode fleet                                        # plan a fleet on the setup screen, then watch it
 ```
 
 **[docs/USAGE.md](docs/USAGE.md) is the full guide:** every mode, key, option and file format.

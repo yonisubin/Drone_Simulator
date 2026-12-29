@@ -11,6 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
+import motors_to_positions  # noqa: E402
 from dronesim.config import DEFAULT_CONFIG_PATH, DroneConfig, load_config, with_environment  # noqa: E402
 from dronesim.control.mission import MissionError, MissionRunner, load_mission  # noqa: E402
 from dronesim.control.manual import MODES, ManualPilot  # noqa: E402
@@ -42,12 +43,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--fleet", type=Path, metavar="YAML",
                    help="fleet file for --mode fleet (without it, the setup screen opens)")
     p.add_argument("--setup", action="store_true", help="open the setup screen with --fleet loaded")
-    p.add_argument("--simulate-first", action="store_true",
-                   help="fleets: compute the whole flight first, then play it back smoothly. "
-                        "Automatic for fleets too large to fly live")
     p.add_argument("--log", type=Path, metavar="NPZ",
-                   help="where a fleet computed in advance is saved for replay (default: fleetlog_<fleet>.npz)")
-    p.add_argument("--replay", type=Path, metavar="FILE", help="recording to play back (--mode replay): a telemetry CSV, or a fleet's flight log (.npz)")
+                   help="where a fleet's positions are saved for replay (default: fleetlog_<fleet>.npz); "
+                        "its motor log goes next to it, with _motors in the name")
+    p.add_argument("--replay", type=Path, metavar="FILE",
+                   help="recording to play back (--mode replay): a telemetry CSV, or a fleet's position log (.npz)")
     p.add_argument("--telemetry", type=Path,
                    help="record a flight-data CSV (written when the window closes; headless "
                         "missions default to telemetry_<mission>.csv). Fleets write one file per "
@@ -77,8 +77,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("a headless fleet needs --fleet FILE and no --setup")
     if (args.fleet or args.setup) and args.mode != "fleet":
         p.error("--fleet and --setup only apply to --mode fleet")
-    if (args.simulate_first or args.log) and args.mode != "fleet":
-        p.error("--simulate-first and --log only apply to --mode fleet")
+    if args.log and args.mode != "fleet":
+        p.error("--log only applies to --mode fleet")
     if args.log and not args.log.parent.is_dir():
         p.error(f"--log: folder {args.log.parent} does not exist")
     if args.screenshot and args.auto_exit is None:
@@ -193,33 +193,38 @@ def run_fleet(args: argparse.Namespace) -> int:
             fleet = replace(fleet, environment={**fleet.environment, **given})
             overrides = {}
         run_fleet_viewer(fleet, lambda f: build_fleet(f, cfg, **overrides), cfg, setup=setup,
-                         simulate_first=args.simulate_first, log_path=args.log,
+                         log_path=args.log,
                          fleet_dir=FLEET_DIR, fleet_file=args.fleet.name if args.fleet else None,
                          telemetry_path=args.telemetry, auto_exit=args.auto_exit,
                          screenshot=args.screenshot, key_script=args.keys)
         return 0
 
-    from dronesim.fleet.config import LIVE_MAX_DRONES
-    from dronesim.fleet.flight_log import FleetLogRecorder, default_log_path
+    from dronesim.fleet.config import SMALL_FLEET
+    from dronesim.fleet.flight_log import default_log_path
+    from dronesim.fleet.motor_log import MotorLogRecorder, motor_log_path
     from dronesim.headless import FleetRun
     from dronesim.telemetry import fleet_recorders, write_fleet_csvs
 
     sim, coordinator = build_fleet(fleet, cfg, **overrides)
     # A CSV per drone is handy for a few drones, but only clutter for a crowd: then only on request.
-    want_csvs = args.telemetry is not None or len(fleet.drones) <= LIVE_MAX_DRONES
+    want_csvs = args.telemetry is not None or len(fleet.drones) <= SMALL_FLEET
     recorders = fleet_recorders(sim, coordinator) if want_csvs else []
-    log_recorder = FleetLogRecorder(sim, coordinator)
-    print(f"fleet '{fleet.name}': {len(fleet.drones)} drones, {fleet.formation.type} formation")
-    run = FleetRun(sim, coordinator, [*recorders, log_recorder])
+    motor_recorder = MotorLogRecorder(sim, coordinator)
+    print(f"stage 1, motor power: fleet '{fleet.name}': {len(fleet.drones)} drones, {fleet.formation.type} formation")
+    run = FleetRun(sim, coordinator, [*recorders, motor_recorder])
     run.run_to_end(progress=print)
     print()
     print("\n".join(run.summary()))
     outcome = run.result().outcome
-    log_path = log_recorder.log(outcome).save(args.log or default_log_path(args.fleet.stem))
     if want_csvs:
         paths = write_fleet_csvs(recorders, coordinator, args.telemetry or Path(f"telemetry_{args.fleet.stem}.csv"))
         print(f"telemetry: {', '.join(str(p) for p in paths)}")
-    print(f"watch it with: main.py --mode replay --replay {log_path}")
+    log_path = args.log or default_log_path(args.fleet.stem)
+    motor_path = motor_recorder.log(outcome).save(motor_log_path(log_path))
+    print(f"motor log: {motor_path}")
+    print("\nstage 2, positions from the motor log")
+    if motors_to_positions.main([str(motor_path), "--out", str(log_path)]) != 0:
+        return 2
     return 0 if outcome == "complete" else 1
 
 

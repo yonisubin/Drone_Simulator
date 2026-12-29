@@ -1,10 +1,11 @@
-"""Fleet flights computed in advance: record one to a file, and play it back.
+"""Where every drone was during a fleet flight: the position log, and its playback.
 
-A flight log (.npz) holds the state of every drone at 25 Hz plus the fleet description and what
-each drone was doing, so it can be watched at any speed without computing physics again.
+It is computed from a motor log (`motor_log.py`). A position log (.npz) holds the state of every drone
+at 25 Hz plus the fleet description and what each drone was doing, so it can be watched at any speed
+without computing physics again.
 
-`FleetReplay` and `ReplayCoordinator` offer the parts of `FleetSimulation` and `Coordinator` that
-the fleet viewer uses.
+`FleetReplay` and `ReplayCoordinator` take the places of `FleetSimulation` and `Coordinator` in the
+fleet viewer.
 """
 
 from __future__ import annotations
@@ -20,14 +21,12 @@ import numpy as np
 
 from dronesim.config import DroneConfig, with_environment
 from dronesim.fleet.config import FleetConfig, fleet_from_dict, fleet_to_dict
-from dronesim.fleet.coordinator import Coordinator
 from dronesim.fleet.simulation import FleetSimulation
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.physics.world import PhysicsWorld
 
 LOG_VERSION = 1
 LOG_RATE = 25.0         # Hz of sim time; playback interpolates in between
-TEXT_INTERVAL = 0.5     # s of sim time between samples of phases and role reports
 MAX_PLAYBACK_FRAME = 0.5  # s of wall time; a longer hiccup must not skip part of the flight
 
 # Columns of `FlightLog.states`.
@@ -52,14 +51,26 @@ class FlightLog:
     outcome: str = ""
 
     def save(self, path: str | Path) -> Path:
-        path = Path(path)
         info = {"version": LOG_VERSION, "fleet": fleet_to_dict(self.fleet), "ground_altitude": self.ground_altitude,
                 "texts": self.texts, "lost": [[i, t, reason] for i, (t, reason) in self.lost.items()],
                 "outcome": self.outcome}
-        with open(path, "wb") as f:  # an open file, because savez adds .npz to bare names
-            np.savez_compressed(f, t=self.t, states=self.states,
-                                info=np.frombuffer(json.dumps(info).encode(), dtype=np.uint8))
-        return path
+        return write_npz(path, info, t=self.t, states=self.states)
+
+
+def write_npz(path: str | Path, info: dict, **arrays: np.ndarray) -> Path:
+    path = Path(path)
+    with open(path, "wb") as f:  # an open file, because savez adds .npz to bare names
+        np.savez_compressed(f, info=np.frombuffer(json.dumps(info).encode(), dtype=np.uint8), **arrays)
+    return path
+
+
+def read_npz(path: str | Path) -> tuple[dict, dict[str, np.ndarray]]:
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            arrays = {name: data[name] for name in data.files}
+        return json.loads(arrays.pop("info").tobytes()), arrays
+    except (ValueError, KeyError, TypeError, AttributeError, EOFError, zipfile.BadZipFile) as e:
+        raise FlightLogError(f"not a fleet log: {e}") from None
 
 
 def default_log_path(fleet_name: str) -> Path:
@@ -68,73 +79,45 @@ def default_log_path(fleet_name: str) -> Path:
 
 
 def load_flight_log(path: str | Path) -> FlightLog:
+    info, arrays = read_npz(path)
+    if "motor_log" in info:
+        raise FlightLogError("this log holds motor power, not positions; run motors_to_positions.py on it first")
     try:
-        with np.load(path, allow_pickle=False) as data:
-            t, states = data["t"], data["states"]
-            info = json.loads(data["info"].tobytes())
         if info["version"] != LOG_VERSION:
             raise FlightLogError(f"flight log version {info['version']} is not supported (expected {LOG_VERSION})")
-        fleet = fleet_from_dict(info["fleet"])
+        t, states, fleet = arrays["t"], arrays["states"], fleet_from_dict(info["fleet"])
         if not len(t) or states.shape != (len(t), len(fleet.drones), STATE_COLUMNS):
             raise FlightLogError("the flight log is incomplete")
         return FlightLog(fleet, info["ground_altitude"], t, states, info["texts"],
                          {i: (when, reason) for i, when, reason in info["lost"]}, info["outcome"])
     except FlightLogError:
         raise
-    except (ValueError, KeyError, TypeError, EOFError, zipfile.BadZipFile) as e:
-        raise FlightLogError(f"not a fleet flight log: {e}") from None
+    except (ValueError, KeyError, TypeError) as e:
+        raise FlightLogError(f"the flight log is damaged: {e}") from None
 
 
-class FleetLogRecorder:
-    """Samples a whole fleet. Call `maybe_record()` after advancing the sim, `log()` at the end."""
+def sample_states(sim: FleetSimulation) -> np.ndarray:
+    """One row of `FlightLog.states` for this moment: (drones, STATE_COLUMNS)."""
+    rows = []
+    for one in sim.sims:
+        drone = one.world.drone
+        s = drone.state
+        rows.append([*s.position, *s.velocity, *s.quat, *drone.motors.omega, *one.motor_command,
+                     *one.world.wind, drone.body.crashed, drone.body.on_ground])
+    return np.array(rows, dtype=np.float32)
 
-    def __init__(self, sim: FleetSimulation, coordinator: Coordinator, rate_hz: float = LOG_RATE) -> None:
-        self.sim, self.coordinator, self.period = sim, coordinator, 1.0 / rate_hz
-        self.clear()
 
-    def clear(self) -> None:
-        """Start over, e.g. after the sim was reset."""
-        self._t: list[float] = []
-        self._states: list[np.ndarray] = []
-        self._texts: list[list[list]] = [[] for _ in self.sim.sims]
-        self._lost: dict[int, tuple[float, str]] = {}
-        self._next = self._next_text = 0.0
-        self.record()
-
-    def maybe_record(self) -> None:
-        if self.sim.time + 1e-9 >= self._next:
-            self.record()
-
-    def record(self) -> None:
-        now = self.sim.time
-        self._next = now + self.period
-        rows = []
-        for sim in self.sim.sims:
-            drone = sim.world.drone
-            s = drone.state
-            rows.append([*s.position, *s.velocity, *s.quat, *drone.motors.omega, *sim.motor_command,
-                         *sim.world.wind, drone.body.crashed, drone.body.on_ground])
-        self._t.append(now)
-        self._states.append(np.array(rows, dtype=np.float32))
-        for i, reason in self.sim.lost.items():
-            self._lost.setdefault(i, (now, reason))
-        if now + 1e-9 >= self._next_text:
-            self._record_texts(now)
-
-    def _record_texts(self, now: float) -> None:
-        self._next_text = now + TEXT_INTERVAL
-        c = self.coordinator
-        for i, changes in enumerate(self._texts):
-            text = [c.phases[i], c.step_text(i), c.report(i)]
-            if not changes or changes[-1][1:] != text:
-                changes.append([round(now, 3), *text])
-
-    def log(self, outcome: str = "") -> FlightLog:
-        if self.sim.time > self._t[-1]:
-            self.record()
-        self._record_texts(self.sim.time)
-        return FlightLog(self.coordinator.fleet, self.sim.cfg.environment.ground_altitude, np.array(self._t),
-                         np.stack(self._states), self._texts, self._lost, outcome)
+def states_at(log: FlightLog, t: float) -> np.ndarray:
+    """Every drone's state at any moment of the flight, interpolated: (drones, STATE_COLUMNS)."""
+    times, states = log.t, log.states
+    i = int(np.clip(np.searchsorted(times, t, side="right") - 1, 0, max(len(times) - 2, 0)))
+    a = states[i].astype(float)
+    if len(times) > 1:
+        b = states[i + 1].astype(float)
+        b[np.sum(a[:, QUAT] * b[:, QUAT], axis=1) < 0, QUAT] *= -1.0  # same rotation, shorter path
+        a += (t - times[i]) / (times[i + 1] - times[i]) * (b - a)
+        a[:, QUAT] /= np.linalg.norm(a[:, QUAT], axis=1, keepdims=True)
+    return a
 
 
 class _ReplayDrone:
@@ -160,7 +143,7 @@ class _ReplayDrone:
 
 
 class FleetReplay:
-    """Stands in for a `FleetSimulation` in the viewer: moves through a log instead of computing."""
+    """What the viewer flies: moves through a position log instead of computing."""
 
     def __init__(self, cfg: DroneConfig, log: FlightLog) -> None:
         self.cfg = with_environment(cfg, altitude=log.ground_altitude)
@@ -180,22 +163,14 @@ class FleetReplay:
     def seek(self, t: float) -> None:
         """Jump to any moment of the flight."""
         self.time = float(np.clip(t, self.start, self.duration))
-        times, states = self.log.t, self.log.states
-        i = int(np.clip(np.searchsorted(times, self.time, side="right") - 1, 0, max(len(times) - 2, 0)))
-        a = states[i].astype(float)
-        if len(times) > 1:
-            b = states[i + 1].astype(float)
-            b[np.sum(a[:, QUAT] * b[:, QUAT], axis=1) < 0, QUAT] *= -1.0  # same rotation, shorter path
-            f = (self.time - times[i]) / (times[i + 1] - times[i])
-            a += f * (b - a)
-            a[:, QUAT] /= np.linalg.norm(a[:, QUAT], axis=1, keepdims=True)
+        a = states_at(self.log, self.time)
         self.positions = a[:, POSITION]
         for drone, row in zip(self.sims, a):
             drone.show(self.time, row)
 
 
 class ReplayCoordinator:
-    """Stands in for a `Coordinator` in the viewer: says what each drone was doing at this moment."""
+    """Tells the viewer what each drone was doing at this moment."""
 
     def __init__(self, replay: FleetReplay) -> None:
         self.replay = replay

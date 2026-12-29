@@ -156,7 +156,7 @@ src/dronesim/
   math3d.py          quaternions, rotations, Euler conversions (shared)
   sim.py             fixed-step loop, CommandSource protocol
   telemetry.py       CSV flight recorder + loader
-  headless.py        run a mission without graphics
+  headless.py        run a mission or a fleet without graphics
   replay.py          play a CSV back through the viewer
   plotting.py        telemetry → multi-panel PNG
   physics/
@@ -180,6 +180,8 @@ src/dronesim/
     roles.py         survey, search, patrol, relay
     simulation.py    FleetSimulation: drones in lockstep, collisions
     coordinator.py   the one controller: missions, syncs, supervision
+    motor_log.py     stage 1 log (motor power) and stage 2 (positions from it)
+    flight_log.py    position log and its playback
   control/
     keyboard.py      RAW per-motor keyboard control
     manual.py        ManualPilot: RAW / ANGLE / POSITION
@@ -587,13 +589,23 @@ Drones that still come within one airframe width of each other lose their rotors
 
 **Roles** turn parameters into waypoints and keep score from 5 Hz observations. The camera footprint is a circle of radius `h tan(fov/2)` and the radio has a fixed range. Both are evaluated on the physics side (`physics/payload.py`), because they depend on where the drone really is.
 
-**Speed.** Eight flight stacks have to fit into real time. Two changes made that possible: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
+**Speed.** Two changes made fleets about three times cheaper: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
 
-**Simulating first.** More than eight drones don't fit into real time in Python, so live flight stops there (`LIVE_MAX_DRONES`). Larger fleets are computed in advance and then played back:
-- `headless.FleetRun` computes the flight in slices of wall time. The command line runs it to the end; in the window, `ComputeScreen` runs 0.1 s of it per frame, so the window keeps responding and the flight can be cancelled or cut short. No threads are involved.
-- `FleetLogRecorder` samples every drone's state at 25 Hz, plus phases, steps and role reports whenever they change. `FlightLog` stores this with the fleet description in one compressed `.npz`, without pickled objects, so opening a log can't run code.
-- `FleetReplay` jumps straight to a moment and interpolates between two samples (attitude as quaternions), so the cost per frame doesn't depend on playback speed, and skipping is free. It stands in for `FleetSimulation` in the viewer, as `ReplayCoordinator` does for `Coordinator`.
-- Beyond eight drones the viewer draws each one as a single still mesh, names only the selected one, shortens the trails and lists eight drones at a time.
+**Two stages, then playback.** Fleets are never simulated while someone watches, so their size and the computer's speed don't affect what is shown. Computing has two stages:
+1. **Motor power.** `headless.FleetRun` flies the fleet with everything in the loop: sensors, estimators, controllers, coordinator. `MotorLogRecorder` stores each motor command at each control tick, plus phases, steps and role reports whenever they change.
+2. **Positions.** `PositionRun` gives those commands to the same physics with nothing else in the loop, and samples every drone's state at 25 Hz into a `FlightLog`. `motors_to_positions.py` does the same from the command line.
+
+Stage 1 already has to compute the positions, because the sensors measure them; there is no way to know the motor power without them. So stage 2 repeats the physics and adds about a third to the computing time. In return the motor log is a complete record of what was commanded, and any later question about the movement can be answered from it.
+
+Stage 2 is open loop, and a quadcopter without feedback turns any imbalance between its motors into rotation, tilt and drift: an error of 10⁻⁷ in the power of one motor moved the demo fleet's drones 4 m off within a minute. So the repeat has to be exact:
+- Fleet simulations round commands to 16 bits before using them, as a digital ESC link would, and the log stores those same integers.
+- The log holds the full configuration with the gust seed, so stage 2 needs no other file.
+- Collisions stop rotors regardless of the command. Stage 2 detects them again by the same rule.
+- The log also stores where stage 1 ended. If stage 2 ends more than 1 cm away, the physics code has changed since, and it says so.
+
+In the window, `ComputeScreen` runs 0.1 s of either stage per frame, so it keeps responding and the flight can be cancelled or cut short. No threads are involved. Both logs are compressed `.npz` files without pickled objects, so opening one can't run code.
+
+`FleetReplay` jumps straight to a moment and interpolates between two samples (attitude as quaternions), so the cost per frame doesn't depend on playback speed, and skipping is free. Beyond eight drones the viewer draws each one as a single still mesh, names only the selected one, shortens the trails and lists eight drones at a time.
 
 Two parts of the plan depend on fleet size. Every drone has its own layer, so the top one of 50 works at 108 m: timeouts and the default time limit grow with the layer height, and a drone above 20 m descends to 20 m at full speed before the slow final landing.
 

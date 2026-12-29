@@ -12,7 +12,7 @@ Commands are written for Windows and run from the project folder. On Linux or ma
 | Fly a drone from the keyboard | `--mode manual --flight-mode position` | [1](#1-fly-it-yourself) |
 | Watch a scripted flight | `--mode mission --mission missions/demo.yaml` | [2](#2-scripted-missions) |
 | Plan and fly several drones | `--mode fleet` | [3](#3-fleets) |
-| Fly more than 8 drones | `--mode fleet`, then SIMULATE, THEN WATCH | [3](#simulate-first-watch-later) |
+| Know where each drone was at some second | (use `motors_to_positions.py` instead) | [3](#the-two-logs) |
 | Watch a recorded flight again | `--mode replay --replay FILE` | [4](#4-recordings-replay-and-plots) |
 | See graphs of a flight | (use `plot_flight.py` instead) | [4](#4-recordings-replay-and-plots) |
 | Change the wind or the altitude | any mode, plus `--wind`, `--gusts`, `--altitude` | [5](#5-weather-battery-and-the-drone-itself) |
@@ -103,8 +103,7 @@ One coordinator flies all the drones. They take off, form up, fly to the deploym
 |---|---|
 | `.venv/Scripts/python main.py --mode fleet` | Opens the setup screen |
 | `... --fleet fleets/survey_demo.yaml --setup` | Opens the setup screen with that file loaded |
-| `... --fleet fleets/survey_demo.yaml` | Flies the file straight away |
-| `... --fleet fleets/survey_demo.yaml --simulate-first` | Computes the flight, then shows it |
+| `... --fleet fleets/survey_demo.yaml` | Computes the flight, then shows it |
 | `... --fleet fleets/survey_demo.yaml --headless` | Computes the flight without a window and saves it for later |
 
 (`...` stands for `.venv/Scripts/python main.py --mode fleet`.)
@@ -122,31 +121,52 @@ The left column holds the fleet's settings, the middle column one drone at a tim
 
 - The number of drones, and which drone you are editing, can be typed as well as stepped.
 - **Save** writes `fleets/<name>.yaml`.
-- **FLY LIVE** simulates while you watch, for up to 8 drones.
-- **SIMULATE, THEN WATCH** computes the whole flight first, for any number of drones.
+- **SIMULATE AND WATCH** computes the whole flight, then plays it back. Any number of drones works (up to 999 on this screen).
 - A grey button means something is invalid; the reason is shown at the bottom.
 - The radio range, camera angle, time limit and loop rates can only be changed in the file.
 
-### Live or computed first?
+### Computed first, then played back
 
-| | FLY LIVE | SIMULATE, THEN WATCH |
+A fleet is never simulated while you watch. The flight is computed first, so playback is smooth whatever the number of drones, and you can skip forward and back. A progress screen shows how far it is. `Enter` ends the flight there and shows that much; `Esc` goes back to the setup screen, or quits if you started from a file.
+
+Expect a wait of roughly 0.13 s per drone for each second of flight: about 1.5 minutes for the demo fleet, and over half an hour for a five-minute flight with 50 drones. It uses one processor core. Every drone also gets its own altitude layer, so 50 drones at the default 2 m gap reach 108 m; a layer gap of 1.5 m, the smallest allowed, makes flights shorter.
+
+### The two logs
+
+The computing has two stages, and each saves a file in the current folder (replacing an earlier one of the same name):
+
+| Stage | File | Holds |
 |---|---|---|
-| Drones | up to 8 | any number (up to 999 in the setup screen) |
-| Wait before you see it | none | about 0.1 s per drone for each second of flight |
-| Skip forward and back | no | yes |
-| Saved for later | only with `--telemetry` (one file per drone) | always, as one file |
+| 1. Fly the fleet | `fleetlog_<fleet name>_motors.npz` | The power of all four motors of every drone, 250 times per second |
+| 2. Turn power into movement | `fleetlog_<fleet name>.npz` | Where every drone was, 25 times per second; this is what you watch |
 
-### Simulate first, watch later
-
-While it computes, a screen shows the progress. `Enter` stops there and shows what is finished; `Esc` goes back to the setup screen, or quits if you started from a file.
-
-The flight is saved as `fleetlog_<fleet name>.npz` in the current folder, replacing an earlier one of the same name. `--log FILE` picks another name. Watch it again at any time:
+`--log FILE` picks another name for the second; the first gets the same name plus `_motors`. Watch a flight again at any time:
 
 ```bash
 .venv/Scripts/python main.py --mode replay --replay fleetlog_survey_demo.npz
 ```
 
-Big fleets need patience. A five-minute flight with 50 drones takes about 25 minutes to compute, because it uses one processor core. Every drone also gets its own altitude layer, so 50 drones at the default 2 m gap reach 108 m. Setting the layer gap to 1.5 m, the smallest allowed, makes flights shorter.
+Stage 2 runs by itself, but it is also a separate script. This turns a motor log into positions:
+
+```bash
+.venv/Scripts/python motors_to_positions.py fleetlog_survey_demo_motors.npz
+```
+
+This prints where every drone was, and its motor power, 30 and 62.5 seconds into the flight:
+
+```bash
+.venv/Scripts/python motors_to_positions.py fleetlog_survey_demo.npz --at 30 62.5
+```
+
+This writes a table with every drone at every whole second, for a spreadsheet:
+
+```bash
+.venv/Scripts/python motors_to_positions.py fleetlog_survey_demo.npz --csv positions.csv
+```
+
+`--at` and `--csv` accept either log, but with the motor log they compute the positions first. `--out FILE` picks where the positions are saved.
+
+You can't edit a motor log to try "what if". Stage 2 has no flight controller to correct anything, so a drone given even slightly different power, wind or weight drifts off and crashes.
 
 ### Keys in the fleet view
 
@@ -154,9 +174,9 @@ Big fleets need patience. A five-minute flight with 50 drones takes about 25 min
 |---|---|
 | `N` | Select the next drone |
 | `V` | Whole-fleet camera / follow the selected drone |
-| left/right arrows | Skip 10 s back / forward (playback only) |
+| left/right arrows | Skip 10 s back / forward |
 
-The panel at the top right lists each drone's phase and result so far, and how fast the flight really runs.
+The panel at the top right lists each drone's phase and result so far, and the playback speed.
 
 ### Fleet files
 
@@ -201,16 +221,16 @@ Pads must be at least 2 m apart.
 
 ## 4. Recordings, replay and plots
 
-There are two kinds of recording:
+There are two kinds of recording to watch (fleets also keep a [motor log](#the-two-logs)):
 
-| | Telemetry CSV | Fleet log |
+| | Telemetry CSV | Fleet position log |
 |---|---|---|
 | File | `telemetry_<name>.csv` | `fleetlog_<name>.npz` |
 | Holds | One drone in detail: truth, estimates, setpoints, motors | Every drone's movement and what it was doing |
 | Good for | Graphs, spreadsheets, replaying one drone | Watching a whole fleet |
-| Made by | Headless missions, headless fleets of up to 8, or `--telemetry FILE` | Headless fleets and SIMULATE, THEN WATCH |
+| Made by | Headless missions, headless fleets of up to 8, or `--telemetry FILE` | Every fleet flight, from its motor log |
 
-Add `--telemetry flight.csv` to record a manual, mission or fleet flight. It is written when you close the window. Fleets write one file per drone, such as `flight_A1.csv`.
+Add `--telemetry flight.csv` to record a manual, mission or fleet flight. It is written when you close the window, or for fleets once the flight is computed. Fleets write one file per drone, such as `flight_A1.csv`.
 
 ```bash
 .venv/Scripts/python main.py --mode replay --replay telemetry_demo.csv
@@ -244,7 +264,7 @@ These win over the `environment:` block in a mission or fleet file, which in tur
 | `--flight-mode raw\|angle\|position` | Starting mode for `manual` |
 | `--mission FILE` | Mission file, `.yaml` or `.py` |
 | `--fleet FILE`, `--setup` | Fleet file; open it in the setup screen |
-| `--simulate-first`, `--log FILE` | Compute a fleet first; where to save it |
+| `--log FILE` | Where to save a fleet's position log; the motor log goes next to it |
 | `--replay FILE` | Recording to watch, `.csv` or `.npz` |
 | `--telemetry FILE` | Record CSV data |
 | `--headless` | No window (missions and fleets) |
@@ -261,6 +281,6 @@ Headless runs exit with 0 if the flight was completed, 1 if a drone crashed or t
 | The drone doesn't react | Press `X` to arm. In ANGLE and POSITION, then wait about 2 s for the GPS fix |
 | It flips over at once | You are in RAW mode. Press `Backspace`, then `M` for ANGLE |
 | It stays frozen after a crash | Crashed drones don't recover. Press `Backspace` |
-| A live fleet shows a speed below x1.0 | Your computer can't keep up. The flight is still correct, only slow. Use SIMULATE, THEN WATCH, or set `physics_hz: 400` and `firmware_hz: 200` in the file |
-| FLY LIVE is grey but the other button is green | You have more than 8 drones |
+| A replay is refused because it "holds motor power" | You picked the `_motors` file. Replay the one without `_motors`, or make it with `motors_to_positions.py` |
+| `motors_to_positions.py` warns that drones end elsewhere | The physics or an included package changed since the motor log was made. Simulate the fleet again |
 | A fleet or mission file is refused | The message names the setting and what it should be |

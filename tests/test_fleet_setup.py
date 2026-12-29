@@ -152,9 +152,7 @@ def test_typing_a_number_picks_the_drone_to_edit(form):
     assert form.selected == 16 and form.row("d16.name").get() == "D17"
 
 
-def test_more_than_eight_drones_can_only_be_simulated_first(form):
+def test_any_number_of_drones_can_be_started(form):
     type_into(form, "count", "9")
     form.click("start")
-    assert not form.start_requested and not form.row("start").enabled and "too many" in form.ready_text
-    form.click("simulate")
-    assert form.start_requested and form.simulate_first
+    assert form.start_requested

@@ -680,12 +680,33 @@ def fig_fleet():
     RESULTS["fleet_transit_time"] = released["deployed"] - released["formed up"]
 
 
+def fig_open_loop():
+    """How far a drone strays if the power of one motor in its motor log is off by one part in ten million."""
+    from dronesim.fleet.config import fleet_from_dict
+    from dronesim.fleet.coordinator import build_fleet
+    from dronesim.fleet.motor_log import MotorLogRecorder, PositionRun
+
+    seconds = 60.0
+    fleet = fleet_from_dict({"drones": [{"pad": [0, 0], "role": {"relay": {"position": [0, 0], "duration": 120}}}]})
+    sim, coordinator = build_fleet(fleet, CFG)
+    recorder = MotorLogRecorder(sim, coordinator)
+    sim.run_for(seconds)
+    repeat = PositionRun(recorder.log())
+    drone = repeat.sim.sims[0]
+    drone.command_steps = None  # or the error would be rounded away
+    drone.source.commands = drone.source.commands * (1 + np.array([1e-7, 0, 0, 0]))
+    repeat.work()
+    RESULTS["open_loop_drift"] = repeat.end_error
+    print("  (one number)")
+
+
 def fig_fleet_cost():
     """Wall time per simulated second; machine dependent, so run it with nothing else running."""
     from time import perf_counter
 
     from dronesim.fleet.config import fleet_from_dict, load_fleet
     from dronesim.fleet.coordinator import build_fleet
+    from dronesim.fleet.motor_log import MotorLogRecorder, PositionRun
 
     def cost(sim, seconds=20.0) -> float:
         sim.run_for(5.0)  # past the start-up transients
@@ -701,9 +722,15 @@ def fig_fleet_cost():
 
     fifty = fleet_from_dict({"formation": {"type": "box"},
                              "drones": [{"pad": [3 * (i % 8), 3 * (i // 8)]} for i in range(50)]})
-    RESULTS["cost_fifty_drones"] = cost(build_fleet(fifty, load_config())[0], seconds=5.0)
+    sim, coordinator = build_fleet(fifty, load_config())
+    recorder = MotorLogRecorder(sim, coordinator)
+    RESULTS["cost_fifty_drones"] = cost(sim, seconds=5.0)
+    stage_2 = PositionRun(recorder.log())
+    stage_2.work()
+    assert stage_2.end_error == 0.0
+    RESULTS["cost_fifty_positions"] = stage_2.wall_time / sim.time
     RESULTS["speed_fifty_drones"] = 1.0 / RESULTS["cost_fifty_drones"]
-    RESULTS["fifty_drones_wait"] = RESULTS["cost_fifty_drones"] * 300.0 / 60.0  # min, for a 5 min flight
+    RESULTS["fifty_drones_wait"] = (RESULTS["cost_fifty_drones"] + RESULTS["cost_fifty_positions"]) * 300.0 / 60.0  # min, for a 5 min flight
     print("  (timings only)")
 
 
@@ -715,7 +742,8 @@ def main():
         RESULTS.update(json.loads(results_path.read_text()))
     figures = (fig_motor, fig_atmosphere, fig_ground_effect, fig_gusts, fig_free_fall, fig_integrators,
                fig_raw_instability, fig_roll_step, fig_bias, fig_hover, fig_wind_step, fig_circle,
-               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_fleet_cost)
+               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_open_loop,
+               fig_fleet_cost)
     wanted = set(sys.argv[1:])  # optional: names like "circle battery" to regenerate only those
     print("generating figures...")
     for f in figures:
@@ -755,6 +783,7 @@ FORMATS = {
     "fleet_patrol_laps": "{:.0f}", "fleet_relay_link": "{:.0f}", "fleet_landing_error_max": "{:.2f}",
     "fleet_transit_time": "{:.0f}", "cost_one_drone": "{:.2f}", "cost_eight_drones": "{:.2f}",
     "speed_one_drone": "{:.1f}", "speed_eight_drones": "{:.1f}", "cost_fifty_drones": "{:.1f}",
+    "cost_fifty_positions": "{:.1f}", "open_loop_drift": "{:.1f}",
     "speed_fifty_drones": "{:.2f}", "fifty_drones_wait": "{:.0f}",
 }
 

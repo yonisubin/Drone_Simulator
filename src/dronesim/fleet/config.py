@@ -23,7 +23,7 @@ from dronesim.fleet.roles import (
     point,
 )
 
-LIVE_MAX_DRONES = 8      # what can be simulated while watching; computed in advance there is no limit
+SMALL_FLEET = 8          # up to this many drones are drawn in full detail and get a CSV each
 MIN_SPACING = 2.0        # m, between formation slots and between pads
 MIN_LAYER_SPACING = 1.5  # m, between the altitude layers used while the formation is split
 

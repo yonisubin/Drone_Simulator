@@ -5,8 +5,8 @@ many of them: how they are arranged into formations, how a fleet mission runs fr
 landing, how the drones are kept apart, and what each drone does once the formation splits up.
 
 Everything about a fleet is decided before take-off, in a fleet file (\cref{app:fleets}) or on the
-setup screen (\cref{sec:fleet-setup}). Up to eight drones can be flown live; larger fleets are
-computed first and watched afterwards (\cref{sec:fleet-precompute}). The roles are deliberately limited to observation and
+setup screen (\cref{sec:fleet-setup}). The flight is computed first and
+watched afterwards, whatever the number of drones (\cref{sec:fleet-precompute}). The roles are deliberately limited to observation and
 communication tasks: surveying, searching for stationary markers, patrolling and relaying radio.
 None of them is a weapon, and none follows a moving target.
 
@@ -368,8 +368,8 @@ which drone. \Cref{app:fleets} explains the format.
 The same settings can be edited in the 3D window before the flight (\cref{fig:shot-setup}). The
 screen shows the fleet's settings, those of one drone at a time, and a map with the pads, the formation
 at the deployment point and the work areas. Every change is checked immediately. While something is
-invalid, the start buttons are disabled and the reason is shown. One button flies the fleet live and the
-other computes it first (\cref{sec:fleet-precompute}); above eight drones only the second is available. Fleets can be loaded from and
+invalid, the start button is disabled and the reason is shown. Starting computes the flight and then plays it
+back (\cref{sec:fleet-precompute}). Fleets can be loaded from and
 saved to files, so the screen and the files are interchangeable.
 
 \begin{figure}[ht]
@@ -389,23 +389,40 @@ loader would reject, because both use the same validation.
 % ==================================================================================================
 \section{Simulating first and watching afterwards}\label{sec:fleet-precompute}
 
-Live flight ties the simulation to the clock: every second of flight must be computed within a second.
-The cost of a fleet grows in proportion to its size (\cref{sec:res-performance}), so live flight is
-limited to eight drones. If the flight is computed first and shown afterwards, the clock no longer matters
-and neither does the number of drones.
+Simulating while someone watches ties the simulation to the clock: every second of flight must be computed
+within a second. The cost of a fleet grows in proportion to its size (\cref{sec:res-performance}), so that
+works only for a few drones on a fast computer. Fleets are therefore always computed first and shown
+afterwards. The clock then no longer matters, and neither does the number of drones. Computing has two stages.
 
-\paragraph{Computing.} The flight runs without graphics, either from the command line or behind a progress
-screen in the 3D window. The window computes for \(0.1\unit{s}\) per drawn frame, so it keeps
-responding: the flight can be cancelled, or stopped early to watch the part that is finished. The
-simulation itself is exactly the one used live, with the same physics, sensors and coordinator.
+\paragraph{Stage 1: motor power.} The fleet flies without graphics, with sensors, estimators, flight controllers
+and coordinator all in the loop. A \emph{motor log} stores the power of every motor at every control tick,
+and also each drone's phase, current step and role score whenever these change.
 
-\paragraph{Recording.} The position, velocity, attitude, rotor speeds, motor commands and wind of each drone
-are stored at \(25\unit{Hz}\), together with its phase, its current step and its role's score whenever
-these change. One compressed file holds the whole flight and the fleet description, so it can be
-watched again at any time.
+\paragraph{Stage 2: positions.} A second program reads only the motor log. It gives the recorded power to the same
+physics, with no sensors or controllers, and stores the position, velocity, attitude, rotor speeds and
+wind of each drone at \(25\unit{Hz}\) in a \emph{position log}. It can also print where every drone was at
+any second, or write a table for a spreadsheet.
 
-\paragraph{Playback.} The viewer shows a recording with the same display as a live flight, but nothing is
-simulated. For each frame, playback looks up the two samples around the current moment and interpolates
+Stage 1 has to compute the positions as well, because the sensors measure them, so stage 2 repeats
+part of the work (\cref{sec:res-performance}). What it adds is a complete record of what was
+commanded, from which the movement can be derived again at any time.
+
+\begin{decision}{The repeat is exact, not approximate}
+Without a controller nothing corrects an error, and a small imbalance between the motors first turns the
+drone, then tilts its thrust, then carries it away. If the recorded power of a single motor is wrong by one part
+in ten million, a hovering drone has strayed \ResOpenLoopDrift\unit{m} after one minute. Rounded values
+in the log would therefore not do. Instead, the simulation itself rounds each command to 16 bits, much as a digital
+speed-controller link does, and the log stores exactly those integers together with the configuration and
+the gust seed. The tests require both stages to agree to the last digit, with gusts, a sagging
+battery and a collision.
+\end{decision}
+
+Both stages can run from the command line or behind a progress screen in the 3D window. The window
+computes for \(0.1\unit{s}\) per drawn frame, so it keeps responding: the flight can be cancelled, or
+ended early to watch the part that is finished.
+
+\paragraph{Playback.} The viewer shows the position log with the same display as a single drone's flight, but
+nothing is simulated. For each frame, playback looks up the two samples around the current moment and interpolates
 between them, with attitudes interpolated as quaternions (\cref{ch:tooling}). The work per frame is the same at
 every playback speed, and skipping forward or back is immediate. With more than eight drones, each is
 drawn as one simple shape and only the selected one is labelled (\cref{fig:shot-crowd}).

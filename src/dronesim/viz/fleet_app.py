@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import atexit
 from collections import Counter, deque
 from collections.abc import Callable
 from pathlib import Path
@@ -12,10 +11,10 @@ from ursina import Entity, Text, application, camera, color, destroy, scene, tim
 
 from dronesim.config import DroneConfig
 from dronesim.control.fleet_setup import SetupForm
-from dronesim.fleet.config import LIVE_MAX_DRONES, FleetConfig
-from dronesim.fleet.coordinator import Coordinator, fleet_layout
-from dronesim.fleet.flight_log import FleetLogRecorder, FleetReplay, FlightLog, ReplayCoordinator, default_log_path
-from dronesim.fleet.simulation import FleetSimulation
+from dronesim.fleet.config import SMALL_FLEET, FleetConfig
+from dronesim.fleet.coordinator import fleet_layout
+from dronesim.fleet.flight_log import FleetReplay, FlightLog, ReplayCoordinator, default_log_path
+from dronesim.fleet.motor_log import MotorLogRecorder, PositionRun, motor_log_path
 from dronesim.headless import FleetRun
 from dronesim.math3d import quat_to_euler
 from dronesim.telemetry import fleet_recorders, write_fleet_csvs
@@ -42,8 +41,7 @@ GROUND_LINE_HEIGHT = 0.04  # m, keeps painted lines from flickering through the 
 SPEED_SMOOTHING = 1.0    # s, averaging time of the achieved-speed readout
 
 HELP = ("N next drone | V whole fleet / one drone | C chase / orbit | G grid | right-drag orbit | scroll zoom\n"
-        "P pause | +/- speed | Backspace restart | Esc quit")
-REPLAY_HELP = HELP.replace("Backspace restart", f"left/right skip {SEEK_STEP:g} s | Backspace restart")
+        f"P pause | +/- speed | left/right skip {SEEK_STEP:g} s | Backspace restart | Esc quit")
 
 
 def _flight_area(fleet: FleetConfig) -> tuple[np.ndarray, float]:
@@ -57,12 +55,11 @@ def _flight_area(fleet: FleetConfig) -> tuple[np.ndarray, float]:
 
 
 class FleetViewer(Entity):
-    """Per-frame driver: advances the fleet, then syncs all visuals to the new state."""
+    """Per-frame driver: moves through the recorded flight, then syncs all visuals to the new state."""
 
-    def __init__(self, sim: FleetSimulation | FleetReplay, coordinator: Coordinator | ReplayCoordinator,
-                 recorders=()) -> None:
+    def __init__(self, sim: FleetReplay, coordinator: ReplayCoordinator) -> None:
         super().__init__()
-        self.sim, self.coordinator, self.recorders = sim, coordinator, recorders
+        self.sim, self.coordinator = sim, coordinator
         self.selected = 0
         self.whole_fleet = True
         cfg, fleet = sim.cfg, coordinator.fleet
@@ -72,7 +69,7 @@ class FleetViewer(Entity):
         self.terrain = build_scene((pads[:, 0].max() + 4.0, pads[:, 1].min()), center, reach + 30.0)
 
         self.colors = [DRONE_COLORS[i % len(DRONE_COLORS)] for i in range(n)]
-        self.crowd = n > LIVE_MAX_DRONES
+        self.crowd = n > SMALL_FLEET
         model = SimpleDroneModel if self.crowd else DroneModel
         self.models = [model(cfg, body_color=c) for c in self.colors]
         self.shadows = [Entity(model=disc_mesh(0.3), color=color.rgba32(0, 0, 0, 90), double_sided=True)
@@ -93,8 +90,7 @@ class FleetViewer(Entity):
         labels = [f"M{i + 1}\n{slot.position_label}" for i, slot in enumerate(cfg.motor.layout)]
         self.hud = Hud(sim.sims[0], labels)
         self.hud.clock = sim
-        self.replaying = isinstance(sim, FleetReplay)
-        self.hud.help_text = REPLAY_HELP if self.replaying else HELP
+        self.hud.help_text = HELP
         self.panel = Text(parent=camera.ui, position=(0.5 * camera.aspect_ratio - 0.72, 0.48), scale=0.8,
                           origin=(-0.5, 0.5))
         self.panel_backdrop = Backdrop(self.panel)
@@ -122,8 +118,6 @@ class FleetViewer(Entity):
     def reset(self) -> None:
         self.sim.reset()
         self._restart_trails()
-        for recorder in self.recorders:
-            recorder.clear()
 
     def _restart_trails(self) -> None:
         for points in self.trail_points:
@@ -144,7 +138,7 @@ class FleetViewer(Entity):
             self.reset()
         elif key == "g":
             self.terrain.toggle_grid()
-        elif self.replaying and key.removesuffix(" hold") in ("left arrow", "right arrow"):
+        elif key.removesuffix(" hold") in ("left arrow", "right arrow"):
             self.sim.seek(self.sim.time + (SEEK_STEP if key.startswith("right") else -SEEK_STEP))
             self._restart_trails()
         elif key in ("scroll up", "scroll down"):
@@ -164,8 +158,6 @@ class FleetViewer(Entity):
         sim_dt = self.sim.time - before
         if dt > 0:
             self.achieved += min(1.0, dt / SPEED_SMOOTHING) * (sim_dt / dt - self.achieved)
-        for recorder in self.recorders:
-            recorder.maybe_record()
 
         new_trail_point = self.sim.time >= self._next_trail_time
         if new_trail_point:
@@ -220,9 +212,9 @@ class FleetViewer(Entity):
 
     def _panel_text(self) -> str:
         c = self.coordinator
-        done = "" if not c.finished else "  END OF RECORDING" if self.replaying else "  ALL DONE"
-        clock = f"   {self.sim.time:.0f} of {self.sim.duration:.0f} s" if self.replaying else ""
-        lines = [f"FLEET{clock}   speed x{self.achieved:.1f} of real time{done}"]
+        done = "  END OF FLIGHT" if c.finished else ""
+        clock = f"{self.sim.time:.0f} of {self.sim.duration:.0f} s"
+        lines = [f"FLEET   {clock}   speed x{self.achieved:.1f} of real time{done}"]
         lost = c.lost
         phases = ["LOST" if i in lost else phase for i, phase in enumerate(c.phases)]
         n = len(phases)
@@ -237,14 +229,16 @@ class FleetViewer(Entity):
 
 
 class ComputeScreen(Entity):
-    """Computes a flight in advance, a slice per frame, and shows how far it is."""
+    """Computes a flight in its two stages, a slice per frame, and shows how far it is."""
 
     LINES = 14
 
-    def __init__(self, fleet: FleetConfig, build: Callable, cancel_text: str, want_csvs: bool) -> None:
+    def __init__(self, fleet: FleetConfig, build: Callable, cancel_text: str, want_csvs: bool,
+                 log_path: Path) -> None:
         super().__init__()
-        self.fleet, self.build, self.want_csvs = fleet, build, want_csvs
-        self.run: FleetRun | None = None
+        self.fleet, self.build, self.want_csvs, self.log_path = fleet, build, want_csvs, log_path
+        self.run: FleetRun | None = None                # stage 1: fly it, logging the motor power
+        self.positions: PositionRun | None = None       # stage 2: positions from the motor log
         self.stopped = False
         self.messages: list[str] = []
         Text.default_font = "VeraMono.ttf"
@@ -256,13 +250,14 @@ class ComputeScreen(Entity):
                            scale=0.95, origin=(-0.5, 0), color=color.lime)
         self.history = Text(parent=self.root, use_tags=False, text=" ", position=(-0.8, 0.26), scale=0.85,
                             origin=(-0.5, 0.5))
-        Text(parent=self.root, use_tags=False, text=f"Enter: stop here and watch this much   |   Esc: {cancel_text}",
+        Text(parent=self.root, use_tags=False,
+             text=f"Enter: end the flight here and watch this much   |   Esc: {cancel_text}",
              position=(-0.8, -0.44), scale=0.8, origin=(-0.5, 0), color=color.gray)
         self._frames = 0
 
     @property
     def done(self) -> bool:
-        return self.run is not None and (self.run.done or self.stopped)
+        return self.positions is not None and self.positions.done
 
     def input(self, key: str) -> None:
         if key == "enter":
@@ -274,18 +269,33 @@ class ComputeScreen(Entity):
             return  # let the window draw itself first: building a big fleet takes a moment
         if self.run is None:
             sim, coordinator = self.build(self.fleet)
-            self.log_recorder = FleetLogRecorder(sim, coordinator)
+            self.motor_recorder = MotorLogRecorder(sim, coordinator)
             self.csv_recorders = fleet_recorders(sim, coordinator) if self.want_csvs else []
-            self.run = FleetRun(sim, coordinator, [self.log_recorder, *self.csv_recorders])
+            self.run = FleetRun(sim, coordinator, [self.motor_recorder, *self.csv_recorders])
+        if self.positions is not None:
+            self.positions.work(COMPUTE_SLICE)
+            self.status.text = f"stage 2 of 2, positions from the motor log: {100 * self.positions.progress:.0f}%"
+            return
         messages = self.run.work(COMPUTE_SLICE)
         for message in messages:
             print(message)
         r = self.run.result()
-        self.status.text = (f"{r.sim_time:.0f} s of flight computed in {r.wall_time:.0f} s   "
+        self.status.text = (f"stage 1 of 2, motor power: {r.sim_time:.0f} s of flight in {r.wall_time:.0f} s   "
                             f"({r.sim_time / max(r.wall_time, 1e-9):.2f}x real time)")
         if messages:
             self.messages = (self.messages + messages)[-self.LINES:]
             self.history.text = "\n".join(self.messages)
+        if self.run.done or self.stopped:
+            self._finish_stage_1()
+
+    def _finish_stage_1(self) -> None:
+        print("\n".join(self.run.summary()))
+        motor_log = self.motor_recorder.log(self.run.result().outcome)
+        try:
+            print(f"motor log: {motor_log.save(motor_log_path(self.log_path))}")
+        except OSError as e:  # the flight can still be watched now
+            print(f"could not save the motor log: {e}")
+        self.positions = PositionRun(motor_log)
 
     def close(self) -> None:
         destroy(self.root)
@@ -293,8 +303,8 @@ class ComputeScreen(Entity):
 
 
 class FleetApp(Entity):
-    """Shows the setup screen (if wanted), computes the flight in advance (if wanted), then shows
-    the flight. Also runs scripted keys and auto-exit."""
+    """Shows the setup screen (if wanted), computes the flight, then plays it back.
+    Also runs scripted keys and auto-exit."""
 
     def __init__(self, cfg: DroneConfig, build: Callable | None = None, form: SetupForm | None = None,
                  telemetry_path: Path | None = None, log_path: Path | None = None, auto_exit: float | None = None,
@@ -309,31 +319,25 @@ class FleetApp(Entity):
         self.viewer: FleetViewer | None = None
         self.screen = SetupScreen(form) if form is not None else None
 
-    def launch(self, fleet: FleetConfig, simulate_first: bool) -> None:
-        if simulate_first or len(fleet.drones) > LIVE_MAX_DRONES:
-            self.compute = ComputeScreen(fleet, self.build, "quit" if self.form is None else "back to setup",
-                                         self.telemetry_path is not None)
-            return
-        sim, coordinator = self.build(fleet)
-        recorders = fleet_recorders(sim, coordinator) if self.telemetry_path is not None else []
-        if recorders:
-            atexit.register(self._save_csvs, recorders, coordinator)  # runs however the window is closed
-        self.viewer = FleetViewer(sim, coordinator, recorders)
+    def launch(self, fleet: FleetConfig) -> None:
+        self.compute = ComputeScreen(fleet, self.build, "quit" if self.form is None else "back to setup",
+                                     self.telemetry_path is not None, self.log_path or default_log_path(fleet.name))
 
     def show_log(self, log: FlightLog) -> None:
         replay = FleetReplay(self.cfg, log)
         self.viewer = FleetViewer(replay, ReplayCoordinator(replay))
 
-    def _save_csvs(self, recorders, coordinator: Coordinator) -> None:
+    def _save_csvs(self, recorders, coordinator) -> None:
         paths = write_fleet_csvs(recorders, coordinator, self.telemetry_path)
         print(f"telemetry: {', '.join(str(p) for p in paths)}")
 
     def _finish_compute(self) -> None:
         c, self.compute = self.compute, None
-        print("\n".join(c.run.summary()))
-        log = c.log_recorder.log(c.run.result().outcome)
+        if c.positions.warning:
+            print(c.positions.warning)
+        log = c.positions.log()
         try:
-            path = log.save(self.log_path or default_log_path(c.fleet.name))
+            path = log.save(c.log_path)
             print(f"watch it again with: main.py --mode replay --replay {path}")
             if c.csv_recorders:
                 self._save_csvs(c.csv_recorders, c.run.coordinator)
@@ -369,7 +373,7 @@ class FleetApp(Entity):
         if self.screen is not None and self.form.start_requested:
             self.screen.close()
             self.screen = None
-            self.launch(self.form.fleet, self.form.simulate_first)
+            self.launch(self.form.fleet)
         elif self.compute is not None:
             self.compute.work()
             if self.compute.done:
@@ -379,7 +383,7 @@ class FleetApp(Entity):
 
 
 def run_fleet_viewer(fleet: FleetConfig, build: Callable, cfg: DroneConfig, setup: bool, fleet_dir: Path,
-                     fleet_file: str | None = None, simulate_first: bool = False, **options) -> None:
+                     fleet_file: str | None = None, **options) -> None:
     """Open the window and run until closed.
 
     build: FleetConfig -> (FleetSimulation, Coordinator). setup: start with the setup screen,
@@ -388,7 +392,7 @@ def run_fleet_viewer(fleet: FleetConfig, build: Callable, cfg: DroneConfig, setu
     app = open_window()
     fleet_app = FleetApp(cfg, build, SetupForm(fleet, fleet_dir, fleet_file) if setup else None, **options)
     if not setup:
-        fleet_app.launch(fleet, simulate_first)
+        fleet_app.launch(fleet)
     app.run()
 
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from dronesim.control.mission import MissionRunner
 from dronesim.fleet.coordinator import Coordinator
-from dronesim.fleet.flight_log import FleetLogRecorder
+from dronesim.fleet.motor_log import MotorLogRecorder
 from dronesim.fleet.simulation import FleetSimulation
 from dronesim.sim import Simulation
 from dronesim.telemetry import TelemetryRecorder
@@ -63,7 +63,7 @@ class FleetRun:
     """A fleet flight computed without graphics, a piece at a time, so a caller can show progress."""
 
     def __init__(self, sim: FleetSimulation, coordinator: Coordinator,
-                 recorders: Sequence[TelemetryRecorder | FleetLogRecorder] = (),
+                 recorders: Sequence[TelemetryRecorder | MotorLogRecorder] = (),
                  time_limit: float | None = None) -> None:
         self.sim, self.coordinator, self.recorders = sim, coordinator, recorders
         self.time_limit = coordinator.fleet.max_time if time_limit is None else time_limit
@@ -127,7 +127,7 @@ class FleetRun:
 
 
 def fly_fleet_headless(sim: FleetSimulation, coordinator: Coordinator,
-                       recorders: Sequence[TelemetryRecorder | FleetLogRecorder] = (), time_limit: float | None = None,
+                       recorders: Sequence[TelemetryRecorder | MotorLogRecorder] = (), time_limit: float | None = None,
                        progress: Callable[[str], None] | None = None) -> HeadlessResult:
     """Fly a whole fleet to the end."""
     run = FleetRun(sim, coordinator, recorders, time_limit)

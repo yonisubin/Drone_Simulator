@@ -7,7 +7,7 @@ simulator run made by the figure-generation script or from an assertion in the t
 % ==================================================================================================
 \section{Test strategy and inventory}\label{sec:res-strategy}
 
-The suite contains 300 automated tests (\cref{tab:tests}), 42 of which fly the full closed loop for
+The suite contains 306 automated tests (\cref{tab:tests}), 42 of which fly the full closed loop for
 many simulated seconds and are marked as ``flight'' tests. As described in
 \cref{sec:method-tests}, tests assert physically meaningful outcomes against independent
 references, so that they validate the \emph{model} rather than restating the implementation.
@@ -37,11 +37,11 @@ references, so that they validate the \emph{model} rather than restating the imp
 \code{test\_fleet} & 83 & slot geometry for all shapes and sizes; assignment; speed profile; file validation; roles; whole fleets flown \\
 \code{test\_fleet\_simulation} & 5 & pads and shared clock; shared gusts, independent sensors; collisions; reset; pause \\
 \code{test\_fleet\_setup} & 19 & setup form: editing, validation, loading, saving \\
-\code{test\_flight\_log} & 9 & fleets computed in advance: storage, playback accuracy, stopping early; tall stacks of layers \\
+\code{test\_flight\_log} & 15 & motor logs and the exact repeat of a flight from them; position logs, playback accuracy, stopping early; tall stacks of layers \\
 \code{test\_terrain} & 6 & scenery flat and clear where drones fly; seamless ground texture \\
 \code{test\_viz\_smoke} & 7 & viewer modules import; scripted keys; pilot interfaces \\
 \midrule
-\textbf{Total} & \textbf{300} & \\
+\textbf{Total} & \textbf{306} & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -267,9 +267,8 @@ short orange track shows. The relay figure is below 100\,\% because the far corn
 Beyond this demonstration, the tests verify that
 drones hold their slots within \(1\unit{m}\) in a \(4\unit{m/s}\) wind with gusts, that losing a
 drone does not stall the others, and that two drones steered into each other both fall. The
-largest live fleet, eight drones in a box, also completes its mission (\cref{fig:shot-fleet}).
-Beyond the live limit, one flight of 50 drones was computed in advance and played back
-(\cref{fig:shot-crowd}). All 50 flew their patrols and landed, and no two came closer than \(3.5\unit{m}\).
+fleet of eight drones in a box also completes its mission (\cref{fig:shot-fleet}), and so does
+one of 50 drones (\cref{fig:shot-crowd}). All 50 flew their patrols and landed, and no two came closer than \(3.5\unit{m}\).
 
 \begin{figure}[ht]
 \centering
@@ -367,18 +366,18 @@ version of the report was built; other computers will differ.
 One drone, hovering & 1000 / 500\,Hz & \ResCostOneDrone\unit{s} & \ResSpeedOneDrone\(\times\) \\
 Eight drones, box formation & 500 / 250\,Hz & \ResCostEightDrones\unit{s} & \ResSpeedEightDrones\(\times\) \\
 Fifty drones, box formation & 500 / 250\,Hz & \ResCostFiftyDrones\unit{s} & \ResSpeedFiftyDrones\(\times\) \\
+Fifty drones, positions from the motor log & 500\,Hz / --- & \ResCostFiftyPositions\unit{s} & \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Two changes made eight drones affordable. Arithmetic on vectors of three and four elements was moved
+Two changes made fleets affordable. Arithmetic on vectors of three and four elements was moved
 from NumPy to plain Python numbers, because for such short vectors NumPy's fixed cost per call
 exceeds the cost of the arithmetic itself. Fleets also run at half the usual loop rates by default,
 which still leaves a wide margin over the fastest dynamics (\cref{sec:arch-loop}).
 
-Fifty drones are far slower than real time, so such a fleet is computed first and watched afterwards
-(\cref{sec:fleet-precompute}). A five-minute flight with 50 drones then takes about
-\ResFiftyDronesWait\ minutes to compute. The work uses one processor core.
+Fleets are computed before they are watched (\cref{sec:fleet-precompute}), so this cost is a wait and not
+a limit. Both stages together take about \ResFiftyDronesWait\ minutes for a five-minute flight with 50 drones. The work uses one processor core.
 
 Before that change, one drone was measured on the development laptop at about \(0.4\unit{s}\) of wall time
 per simulated second; the laptop has not been measured again since. The test suite as it stood before

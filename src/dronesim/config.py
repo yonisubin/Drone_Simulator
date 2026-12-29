@@ -219,7 +219,8 @@ def _build(cls, data):
         if is_dataclass(t):
             kwargs[f.name] = _build(t, v)
         elif typing.get_origin(t) is tuple:
-            kwargs[f.name] = tuple(float(x) for x in v)
+            item = typing.get_args(t)[0]
+            kwargs[f.name] = tuple(_build(item, x) if is_dataclass(item) else item(x) for x in v)
         else:
             kwargs[f.name] = t(v)
     return cls(**kwargs)
@@ -271,6 +272,11 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
             gravity=float(raw["sim"]["gravity"]),
         ),
     )
+
+
+def config_from_dict(data: dict) -> DroneConfig:
+    """The reverse of `dataclasses.asdict`, also after a trip through JSON."""
+    return _build(DroneConfig, data)
 
 
 def with_environment(cfg: DroneConfig, wind=None, gusts: float | None = None,

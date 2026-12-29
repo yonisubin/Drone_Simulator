@@ -9,6 +9,7 @@ than one airframe width lose their rotors and fall. Rotor wash on other drones i
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -20,6 +21,7 @@ from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.sim import CommandSource, FixedStepLoop, Simulation
 
 COLLISION_CHECK_INTERVAL = 0.01  # s of sim time
+COMMAND_STEPS = 65535            # motor commands have 16 bits, so a log can hold them exactly
 OBSERVE_INTERVAL = 0.2           # s of sim time between listener.observe() calls
 
 
@@ -43,7 +45,7 @@ class FleetListener(Protocol):
 class FleetSimulation(FixedStepLoop):
     def __init__(self, cfg: DroneConfig, sources: list[CommandSource], pads,
                  listener: FleetListener | None = None, markers=(), camera_fov: float = 60.0,
-                 radio_range: float = 60.0) -> None:
+                 radio_range: float = 60.0, with_sensors: bool = True) -> None:
         """pads: one (x, y) start position per source, world ENU, m. markers: (name, (x, y)) pairs."""
         super().__init__()
         if len(sources) != len(pads) or not sources:
@@ -51,11 +53,12 @@ class FleetSimulation(FixedStepLoop):
         self.cfg = cfg
         self.dt = cfg.sim.dt
         self.listener = listener
+        self.on_command: Callable[[np.ndarray], None] | None = None  # gets all commands (n, 4) every control tick
         self.markers, self.camera_fov, self.radio_range = tuple(markers), camera_fov, radio_range
         self.collision_distance = 2.0 * (cfg.frame.arm_length + cfg.aero.rotor_radius)
         self.sims = [
             Simulation(cfg, source, RigidBodyState(position=np.array([pad[0], pad[1], 0.0])),
-                       sensor_seed=cfg.sensors.seed + i)
+                       sensor_seed=cfg.sensors.seed + i, command_steps=COMMAND_STEPS, with_sensors=with_sensors)
             for i, (source, pad) in enumerate(zip(sources, pads))
         ]
         self._collision_every = max(1, round(COLLISION_CHECK_INTERVAL / self.dt))
@@ -100,6 +103,8 @@ class FleetSimulation(FixedStepLoop):
     def step(self) -> None:
         for sim in self.sims:
             sim.step()
+        if self.on_command is not None and self.steps % self.cfg.sim.firmware_divider == 0:
+            self.on_command(np.array([sim.motor_command for sim in self.sims]))
         self.steps += 1
         if self.steps % self._collision_every == 0:
             self._check_losses()

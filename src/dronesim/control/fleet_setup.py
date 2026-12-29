@@ -19,7 +19,6 @@ import numpy as np
 import yaml
 
 from dronesim.fleet.config import (
-    LIVE_MAX_DRONES,
     FleetConfig,
     fleet_from_dict,
     fleet_to_dict,
@@ -103,7 +102,6 @@ class SetupForm:
         self.fleet_dir = Path(fleet_dir)
         self.data = fleet_to_dict(fleet) if fleet is not None else default_fleet()
         self.start_requested = False
-        self.simulate_first = False             # how to start: compute the flight in advance, or fly live
         self.message = ""
         self.selected = 0                       # drone being edited
         self.focus = "formation.type"           # key of the focused row
@@ -117,16 +115,6 @@ class SetupForm:
         self._validate()
 
     # --- validation -----------------------------------------------------------------------------
-
-    @property
-    def can_fly_live(self) -> bool:
-        return self.fleet is not None and len(self.fleet.drones) <= LIVE_MAX_DRONES
-
-    @property
-    def ready_text(self) -> str:
-        if self.can_fly_live:
-            return "Ready to start"
-        return f"Ready. Over {LIVE_MAX_DRONES} drones is too many to fly live: simulate, then watch"
 
     def _validate(self) -> None:
         if self._draft is not None and self._draft[0] == "count" and not self._count_from(self._draft[1]):
@@ -213,9 +201,7 @@ class SetupForm:
                                        "list" if isinstance(default, list) else "scalar"))
         rows += [
             Row("save", "Save", "button", "actions", press=self.save, enabled=self.fleet is not None),
-            Row("start", "FLY LIVE", "button", "actions", press=self.start, enabled=self.can_fly_live),
-            Row("simulate", "SIMULATE, THEN WATCH", "button", "actions", press=self.simulate,
-                enabled=self.fleet is not None),
+            Row("start", "SIMULATE AND WATCH", "button", "actions", press=self.start, enabled=self.fleet is not None),
         ]
         return rows
 
@@ -329,10 +315,7 @@ class SetupForm:
         self.message = f"saved {path}"
 
     def start(self) -> None:
-        self.simulate_first, self.start_requested = False, self.can_fly_live
-
-    def simulate(self) -> None:
-        self.simulate_first, self.start_requested = True, self.fleet is not None
+        self.start_requested = self.fleet is not None
 
     # --- input -----------------------------------------------------------------------------------
 

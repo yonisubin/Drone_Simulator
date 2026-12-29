@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 
 import main
+import motors_to_positions
+import plot_flight
 from conftest import flight_config
 from dronesim.config import load_config
 from dronesim.control.mission import MissionRunner, mission_from_dict
@@ -180,9 +182,9 @@ def test_replay_cli_reports_bad_file(tmp_path, capsys):
 
 
 def test_usage_guide_names_every_command_line_option(capsys):
-    with pytest.raises(SystemExit):
-        main.main(["--help"])
+    for program in (main, motors_to_positions, plot_flight):
+        with pytest.raises(SystemExit):
+            program.main(["--help"])
     options = set(re.findall(r"--[a-z][a-z-]+", capsys.readouterr().out))
     guide = (Path(main.__file__).parent / "docs" / "USAGE.md").read_text(encoding="utf-8")
-    # The guide also shows the two options of plot_flight.py.
-    assert set(re.findall(r"--[a-z][a-z-]+", guide)) == options | {"--out", "--show"}
+    assert set(re.findall(r"--[a-z][a-z-]+", guide)) == options
