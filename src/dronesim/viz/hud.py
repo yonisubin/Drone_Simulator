@@ -53,7 +53,8 @@ class Hud:
                          color=color.light_gray)
         self.bars = MotorBars(len(motor_names), motor_names,
                               position=(0.5 * camera.aspect_ratio - 0.27, -0.42))
-        self.sim = sim
+        self.sim = sim      # the drone being shown
+        self.clock = sim    # whose time scale and pause state apply (the fleet, in fleet mode)
         self.mode_name = ""
         self.extra_lines: list[str] = []
         self.help_text = ""
@@ -66,7 +67,7 @@ class Hud:
         wind_heading = (90 - np.degrees(np.arctan2(wind[1], wind[0]))) % 360  # compass, 0 = north
         h = s.position[2]
         lines = [
-            f"t       {sim.time:7.2f} s   x{sim.time_scale:g}{'  PAUSED' if sim.paused else ''}",
+            f"t       {sim.time:7.2f} s   x{self.clock.time_scale:g}{'  PAUSED' if self.clock.paused else ''}",
             f"mode    {self.mode_name}",
             *self.extra_lines,
             "",

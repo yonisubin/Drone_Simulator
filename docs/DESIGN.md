@@ -167,22 +167,32 @@ src/dronesim/
     world.py         PhysicsWorld: environment + drone + ground effect
     drone.py         DronePhysics: motors + battery + rigid body
     sensors.py       IMU, barometer, magnetometer, GPS models
+    payload.py       camera footprint and radio range (fleets)
   firmware/
     params.py        what the FC believes about the airframe
     estimator.py     Mahony attitude filter + per-axis Kalman filters
     pid.py           PID with anti-windup, filtered derivative
     mixer.py         wrench → motor commands, with saturation priorities
     flight_controller.py   cascaded control, flight states, Setpoint
+  fleet/
+    config.py        fleet files → validated dataclasses, and back
+    formations.py    slot geometry and slot assignment
+    roles.py         survey, search, patrol, relay
+    simulation.py    FleetSimulation: drones in lockstep, collisions
+    coordinator.py   the one controller: missions, syncs, supervision
   control/
     keyboard.py      RAW per-motor keyboard control
     manual.py        ManualPilot: RAW / ANGLE / POSITION
     mission.py       Mission, Steps, MissionRunner, YAML/Python loaders
     tuning.py        live-tuning parameters (UI-independent)
+    fleet_setup.py   the setup form (UI-independent)
   viz/
     transforms.py    physics frame → Ursina frame
     drone_model.py   3D quad built from the config geometry
     hud.py           readouts and motor bars
     app.py           the viewer: scene, camera, input, panels
+    fleet_app.py     the fleet viewer
+    setup_screen.py  draws the setup form and its map
 ```
 
 ---
@@ -559,6 +569,25 @@ A flip loses about 0.8 m, so it is refused below 4 m.
 YAML and Python missions build the same step list. Python adds loops, but steps can't react to live data mid-flight. This is a deliberate simplicity trade-off.
 
 ---
+
+### 5.7 Fleets (`fleet/`)
+
+A fleet is several complete single-drone simulations sharing a clock, not a simplified swarm model. `FleetSimulation` steps one `Simulation` per drone in lockstep; each keeps its own rigid body, motors, sensors, estimator and flight controller. All drones share the gust seed, so they fly in the same air, but have different sensor seeds, because identical noise would make their errors cancel and formation keeping look better than it is.
+
+**One controller.** The `Coordinator` acts as a ground station. It gives every drone an ordinary mission and flies it with an ordinary `MissionRunner`, so fleets reuse the step machinery of section 5.6. It never sees the true state: a drone's world position is its own estimate plus its known pad position. That leaves the home-averaging error of a few centimetres between drones, which is part of the measured formation error.
+
+**Separation** is guaranteed by the plan instead of by avoidance logic:
+- In formation, slots are at least `spacing` apart horizontally.
+- At all other times each drone has its own altitude layer, `layer_spacing` apart, so horizontal paths may cross freely.
+- Drones change between the two only vertically, over their own slot, and only after a `Sync` step has confirmed that everyone has arrived.
+
+Drones that still come within one airframe width of each other lose their rotors and fall. Rotor wash is not modelled, so flying one drone right below another is more benign here than in reality.
+
+**Moving in formation.** The formation centre follows a trapezoidal speed profile along a straight line. Every drone tracks `centre(t) + slot offset` with velocity and acceleration feed-forward, timed from the moment the shared `Sync` opened. Slots are assigned by trying every permutation (at most 8! = 40320) and keeping the one with the least total travel.
+
+**Roles** turn parameters into waypoints and keep score from 5 Hz observations. The camera footprint is a circle of radius `h tan(fov/2)` and the radio has a fixed range. Both are evaluated on the physics side (`physics/payload.py`), because they depend on where the drone really is.
+
+**Speed.** Eight flight stacks have to fit into real time. Two changes made that possible: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
 
 ## 6. Tools around the core
 

@@ -161,6 +161,48 @@ class LineEntity(Entity):
         self.model.generate()
 
 
+def open_window() -> Ursina:
+    """Create the application window. Must run before any Entity is made."""
+    app = Ursina(title="Drone Sim", development_mode=False, size=(1280, 720))
+    window.color = color.rgb32(150, 190, 230)
+    camera.fov = 70
+    return app
+
+
+def build_scene(pole=POLE_POSITION) -> None:
+    """Sky, ground grid, and a height pole with a marker every 5 m (red every 10 m)."""
+    Sky()
+    ground = Entity(model="plane", texture="white_cube", color=color.rgb32(110, 140, 100),
+                    texture_scale=(GROUND_SIZE / 2, GROUND_SIZE / 2))
+    ground.scale = (GROUND_SIZE, 1, GROUND_SIZE)
+    px, py = pole
+    for z in range(5, 55, 5):
+        mark = Entity(model="cube", color=color.white if z % 10 else color.red)
+        set_local_transform(mark, translation=(px, py, z), scale=(0.3, 0.3, 0.05))
+    post = Entity(model="cube", color=color.light_gray)
+    set_local_transform(post, translation=(px, py, 25), scale=(0.06, 0.06, 50))
+
+
+def handle_clock_key(clock, key: str) -> bool:
+    """Pause and time-scale keys for a Simulation or FleetSimulation. True if the key was one."""
+    if key == "p":
+        clock.paused = not clock.paused
+    elif key in ("+", "=", "plus", "equals"):
+        clock.time_scale = min(8.0, clock.time_scale * 2)
+    elif key in ("-", "minus"):
+        clock.time_scale = max(1 / 16, clock.time_scale / 2)
+    else:
+        return False
+    return True
+
+
+def finish_auto_exit(real_time: float, sim_time: float, screenshot: Path | None) -> None:
+    print(f"auto-exit: real {real_time:.2f} s, sim {sim_time:.2f} s")
+    if screenshot is not None:
+        application.base.win.saveScreenshot(Filename.from_os_specific(str(screenshot)))
+    application.quit()
+
+
 class DroneViewer(Entity):
     """Per-frame driver: advances the sim, then syncs all visuals to the new state."""
 
@@ -170,17 +212,7 @@ class DroneViewer(Entity):
         super().__init__()
         self.sim = sim
         cfg = sim.cfg
-        Sky()
-        ground = Entity(model="plane", texture="white_cube", color=color.rgb32(110, 140, 100),
-                        texture_scale=(GROUND_SIZE / 2, GROUND_SIZE / 2))
-        ground.scale = (GROUND_SIZE, 1, GROUND_SIZE)
-        # Height pole beside the start point, with a marker every 5 m (red every 10 m).
-        px, py = POLE_POSITION
-        for z in range(5, 55, 5):
-            mark = Entity(model="cube", color=color.white if z % 10 else color.red)
-            set_local_transform(mark, translation=(px, py, z), scale=(0.3, 0.3, 0.05))
-        pole = Entity(model="cube", color=color.light_gray)
-        set_local_transform(pole, translation=(px, py, 25), scale=(0.06, 0.06, 50))
+        build_scene()
 
         self.shadow = Entity(model=disc_mesh(0.3), color=color.rgba32(0, 0, 0, 90), double_sided=True)
         self.drone = DroneModel(cfg)
@@ -212,12 +244,8 @@ class DroneViewer(Entity):
             application.quit()
         elif key == "c":
             self.camera_rig.toggle()
-        elif key == "p":
-            self.sim.paused = not self.sim.paused
-        elif key in ("+", "=", "plus", "equals"):
-            self.sim.time_scale = min(8.0, self.sim.time_scale * 2)
-        elif key in ("-", "minus"):
-            self.sim.time_scale = max(1 / 16, self.sim.time_scale / 2)
+        elif handle_clock_key(self.sim, key):
+            pass
         elif key == "backspace":
             self.reset()
         elif key == "scroll up":
@@ -291,10 +319,7 @@ class DroneViewer(Entity):
         self.hud.sync(self.camera_rig.mode)
 
         if self.auto_exit is not None and self.real_time >= self.auto_exit:
-            print(f"auto-exit: real {self.real_time:.2f} s, sim {self.sim.time:.2f} s")
-            if self.screenshot is not None:
-                application.base.win.saveScreenshot(Filename.from_os_specific(str(self.screenshot)))
-            application.quit()
+            finish_auto_exit(self.real_time, self.sim.time, self.screenshot)
 
 
 def run_viewer(sim: Simulation, pilot: PilotUI, auto_exit: float | None = None,
@@ -305,9 +330,7 @@ def run_viewer(sim: Simulation, pilot: PilotUI, auto_exit: float | None = None,
     tuning: offer the F1 live-tuning panel (wind, gusts, motor health, FC gains if the pilot
     has a flight controller). telemetry_path: record a CSV, written when the window closes.
     """
-    app = Ursina(title="Drone Sim", development_mode=False, size=(1280, 720))
-    window.color = color.rgb32(150, 190, 230)
-    camera.fov = 70
+    app = open_window()
     fc = getattr(pilot, "fc", None)
     panel = TuningPanel(build_tuning_params(sim.world, fc)) if tuning else None
     recorder = None

@@ -21,6 +21,9 @@ from dronesim.physics.world import PhysicsWorld  # noqa: E402
 from dronesim.sim import Simulation, TimedCommandSequence  # noqa: E402
 
 
+FLEET_DIR = Path(__file__).resolve().parent / "fleets"
+
+
 def vec3(text: str) -> tuple[float, float, float]:
     parts = [float(p) for p in text.split(",")]
     if len(parts) != 3:
@@ -144,7 +147,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run_fleet(args: argparse.Namespace) -> int:
-    from dronesim.fleet.config import load_fleet
+    from dronesim.control.fleet_setup import default_fleet
+    from dronesim.fleet.config import fleet_from_dict, load_fleet
     from dronesim.fleet.coordinator import build_fleet
     from dronesim.fleet.roles import FleetConfigError
 
@@ -155,13 +159,22 @@ def run_fleet(args: argparse.Namespace) -> int:
         return 2
 
     # Precedence: config file < fleet file's environment block < command-line flags.
-    cfg = apply_overrides(load_config(args.config), args)
+    # build_fleet applies the last two; only the battery switch goes into cfg here.
     overrides = dict(wind=args.wind, gusts=args.gusts, altitude=args.altitude)
+    cfg = apply_overrides(load_config(args.config),
+                          argparse.Namespace(wind=None, gusts=None, altitude=None, battery=args.battery))
 
     if not args.headless:
         from dronesim.viz.fleet_app import run_fleet_viewer
-        run_fleet_viewer(fleet, lambda f: build_fleet(f, cfg, **overrides), setup=args.setup or fleet is None,
-                         fleet_path=args.fleet, telemetry_path=args.telemetry, auto_exit=args.auto_exit,
+        setup = args.setup or fleet is None
+        if setup:  # command-line weather becomes the form's starting values, so it stays editable
+            fleet = fleet or fleet_from_dict(default_fleet())
+            given = {k: list(v) if k == "wind" else v for k, v in overrides.items() if v is not None}
+            fleet = replace(fleet, environment={**fleet.environment, **given})
+            overrides = {}
+        run_fleet_viewer(fleet, lambda f: build_fleet(f, cfg, **overrides), setup=setup,
+                         fleet_dir=FLEET_DIR, fleet_file=args.fleet.name if args.fleet else None,
+                         telemetry_path=args.telemetry, auto_exit=args.auto_exit,
                          screenshot=args.screenshot, key_script=args.keys)
         return 0
 

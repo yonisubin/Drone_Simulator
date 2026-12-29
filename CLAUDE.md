@@ -10,6 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - **ANGLE**: self-levelling, with altitude and heading hold.
   - **POSITION**: GPS-style hold; releasing the keys stops the drone where it is.
 - Scripted **missions** from YAML files in `missions/`, or from a Python file defining `mission(m)`.
+- **Fleets** of 1–8 drones flown by one coordinator, from `fleets/*.yaml` or the setup screen.
 
 The project is built in stages, following the plan in `docs/PLAN.md`.
 - All stages 0–8 are done. Stage 8 added: telemetry plots, telemetry recording from the viewer, the F1 live-tuning panel, replay, motor-failure injection, ground effect, and an optional battery model.
@@ -45,6 +46,7 @@ python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"
 .venv/Scripts/python plot_flight.py telemetry_demo.csv [--out x.png] [--show]
 .venv/Scripts/python main.py --mode replay --replay telemetry_demo.csv
 .venv/Scripts/python main.py --mode manual --flight-mode angle --battery   # battery model on
+.venv/Scripts/python main.py --mode fleet [--fleet fleets/survey_demo.yaml [--setup | --headless]]   # no file = setup screen
 ```
 
 A headless mission prints a step log and its outcome, and writes `telemetry_<mission>.csv` (gitignored). The exit code is 0 for complete, 1 for crashed or timeout, 2 for a mission file or telemetry load error.
@@ -75,7 +77,8 @@ There are three layers, mirroring real hardware. `hal.py` defines what crosses b
 The simulation loop (`sim.py`):
 - Physics steps at `sim.physics_hz` (1 kHz). Every `firmware_divider` steps, the sensors are sampled and handed to the `CommandSource`. That source implements `tick(t, dt, sensors) -> commands` and `reset()`. Its commands are clamped and held until the next control tick.
 - `Simulation.advance(real_dt)` is the viewer's entry point. It uses an accumulator capped at `MAX_FRAME_TIME`, scaled by `time_scale`, and does nothing while `paused`.
-- `run_for(seconds)` is the headless entry point. It costs roughly 0.4 s of wall time per sim second with the full flight stack.
+- `run_for(seconds)` is the headless entry point. With the full flight stack one drone costs roughly 0.14 s of wall time per sim second at 1000/500 Hz and 0.07 s at the fleet rates of 500/250 Hz (Linux container; slower on the Windows PC).
+- Hot-path math on 3- and 4-element vectors runs on plain Python floats (`math3d._floats`, `RigidBody._derivative_floats`). Don't turn it back into numpy expressions: fleets depend on that speed.
 
 Command sources:
 - `FlightController` (firmware) is itself a `CommandSource`. Pilots set `fc.setpoint` (a `Setpoint`). Each channel picks its own command type:
@@ -127,6 +130,17 @@ Estimator (`firmware/estimator.py`):
   - Gyro bias is learned only when the attitude error is under 3°, which prevents windup.
 - Position, velocity and accel bias use one 3-state Kalman filter per world axis. Baro corrects z; GPS corrects x/y position and all velocities.
 - Horizontal accelerometer bias is unobservable. It limits tilt accuracy to about |bias_xy|/g (0.3–0.5° with default noise), and tests assert against that floor.
+
+Fleets (`src/dronesim/fleet/`):
+- `FleetSimulation` steps one `Simulation` per drone in lockstep (both share `sim.FixedStepLoop`). Gust seed is shared, sensor seed differs per drone. It checks mid-air collisions and calls its `FleetListener` with losses and 5 Hz payload observations.
+- `Coordinator` is that listener, and the only controller. It builds one `Mission` per drone and flies it with a normal `MissionRunner`.
+  - It knows only `fc.estimate` plus pad positions, never the true state. What a camera or radio would report comes from `physics/payload.py` through `FleetObservation`.
+  - Separation is by construction: slot spacing in formation, one altitude layer per drone otherwise, and a `Sync` before every switch between the two. Keep that when adding phases.
+  - Lost drones are dropped from every `Sync`.
+- Roles live in `fleet/roles.py`. To add one, subclass `Role`, set `kind`, `defaults`, `setup`, `reset`, `path` and `report`, and add it to `ROLES`; the loader and setup screen pick it up. Roles are non-weapon by decision.
+- `FleetConfig` validates everything on construction and raises `FleetConfigError`; `fleet_to_dict` is its inverse.
+- The setup form's behaviour is all in `control/fleet_setup.py` (no Ursina); `viz/setup_screen.py` only draws rows and forwards input. Ursina `Text` parses `<...>` as tags, so pass `use_tags=False` for user text.
+- On Linux without a display, run the viewer under `xvfb-run -a -s "-screen 0 1280x720x24"`. In `--keys` scripts for the setup screen, single characters are typed into the focused field.
 
 ## Conventions
 

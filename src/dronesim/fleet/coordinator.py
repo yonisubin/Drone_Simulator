@@ -14,7 +14,7 @@ before switching between the two.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -127,6 +127,22 @@ class FormationMove(Step):
         return f"formation move, {self.profile.length:.0f} m"
 
 
+@dataclass
+class Layout:
+    assembly: np.ndarray   # formation centre above the pads, world (x, y)
+    deploy: np.ndarray     # formation centre where the fleet splits up
+    offsets: np.ndarray    # (n, 2) slot of each drone relative to the centre
+
+
+def fleet_layout(fleet: FleetConfig) -> Layout:
+    """Where the formation gathers and deploys, and which slot each drone gets."""
+    f, pads = fleet.formation, fleet.pads
+    assembly = pads.mean(axis=0)
+    deploy = assembly if fleet.deploy_at is None else np.array(fleet.deploy_at)
+    offsets = slot_offsets(f.type, len(pads), f.spacing, np.radians(f.heading))
+    return Layout(assembly, deploy, offsets[assign_slots(pads, assembly + offsets)])
+
+
 class Coordinator:
     """Builds and supervises one MissionRunner per drone. Also the fleet's `FleetListener`."""
 
@@ -135,10 +151,8 @@ class Coordinator:
         n = len(fleet.drones)
         f = fleet.formation
         self.pads = fleet.pads
-        self.assembly = self.pads.mean(axis=0)
-        self.deploy = self.assembly if fleet.deploy_at is None else np.array(fleet.deploy_at)
-        offsets = slot_offsets(f.type, n, f.spacing, np.radians(f.heading))
-        self.offsets = offsets[assign_slots(self.pads, self.assembly + offsets)]
+        layout = fleet_layout(fleet)
+        self.assembly, self.deploy, self.offsets = layout.assembly, layout.deploy, layout.offsets
         self.layers = f.altitude + f.layer_spacing * np.arange(n)
         self.reset()
         self.runners = [MissionRunner(FlightController(firmware_params(cfg)),
@@ -189,7 +203,7 @@ class Coordinator:
         if role is not None:
             steps += [phase(role.kind), *role.steps(RoleContext(local, layer, f.heading, self.others_done))]
         steps += [
-            phase("regroup"), go(slot_deploy, layer), sync("regrouped"),
+            phase("standby" if role is None else "regroup"), go(slot_deploy, layer), sync("regrouped"),
             go(slot_deploy, f.altitude), sync("reformed"),
             phase("return"), move("reformed", self.deploy, self.assembly), sync("returned"),
             go(slot_start, layer), sync("split for landing"),

@@ -33,7 +33,7 @@ def disc_mesh(radius: float, segments: int = 32) -> Mesh:
 
 
 class DroneModel(Entity):
-    def __init__(self, cfg: DroneConfig, **kwargs) -> None:
+    def __init__(self, cfg: DroneConfig, body_color=color.dark_gray, **kwargs) -> None:
         super().__init__(**kwargs)
         arm = cfg.frame.arm_length
         angles = np.radians([slot.angle_deg for slot in cfg.motor.layout])
@@ -41,7 +41,7 @@ class DroneModel(Entity):
         self.prop_angles = np.zeros(len(angles))
         self.prop_radius = cfg.aero.rotor_radius
 
-        body = Entity(parent=self, model="cube", color=color.dark_gray)
+        body = Entity(parent=self, model="cube", color=body_color)
         set_local_transform(body, scale=(0.16, 0.10, 0.05))
         nose = Entity(parent=self, model="cube", color=color.red)  # marks the front (+x)
         set_local_transform(nose, translation=(0.09, 0, 0.0), scale=(0.03, 0.05, 0.03))

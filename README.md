@@ -1,6 +1,6 @@
 # Drone Sim
 
-A 3D quadcopter simulator in Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, or script whole missions.
+A 3D quadcopter simulator in Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet of up to 8 drones in formation.
 
 The physics covers:
 - gravity
@@ -100,9 +100,55 @@ Coordinates are metres from the take-off point: x = east, y = north, z = up. Hea
 
 **Python missions** (`missions/square.py`) define `mission(m)` and call the same steps, `m.takeoff(5)`, `m.goto([5, 0, 5], speed=2)` and so on, so you can use loops.
 
+## Fleets: several drones, one controller
+
+```bash
+.venv/Scripts/python main.py --mode fleet                                          # setup screen, then fly
+.venv/Scripts/python main.py --mode fleet --fleet fleets/survey_demo.yaml          # fly a file directly
+.venv/Scripts/python main.py --mode fleet --fleet fleets/survey_demo.yaml --setup  # edit it first
+.venv/Scripts/python main.py --mode fleet --fleet fleets/survey_demo.yaml --headless
+```
+
+One coordinator flies 1 to 8 drones. They take off, form up, fly to `deploy_at` together, split up to do their roles, regroup, fly back and land on their own pads.
+
+**The setup screen** edits everything a fleet file can hold, next to a map of the result, except the radio range, camera angle, time limit and loop rates, which are kept from the file. `Tab` or the up/down arrows move between fields, typing edits, left/right or a click changes a choice, `Enter` presses a button. START stays grey, with the reason shown, while something is invalid. Save writes `fleets/<name>.yaml`.
+
+**Fleet files** (`fleets/*.yaml`):
+
+```yaml
+name: survey_demo
+environment: {wind: [2, 0, 0], gusts: 0.5}
+formation: {type: wedge, spacing: 4, altitude: 10, heading: 90, speed: 3}
+deploy_at: [0, 40]
+markers: {hiker: [22, 72]}
+drones:
+  - {name: A1, pad: [0, 0], role: {survey: {area: [[-30, 45], [0, 65]], lane: 8}}}
+  - {name: A2, pad: [3, 0], role: {search: {center: [15, 60], radius: 16, expected: 1}}}
+```
+
+Coordinates are world metres (x = east, y = north). Formations are `line`, `column`, `wedge`, `echelon`, `box` and `circle`.
+
+| Role | What the drone does | What it reports |
+|---|---|---|
+| `survey: {area, lane, speed}` | Back-and-forth lanes over a rectangle | Percent of the ground its camera covered |
+| `search: {center, radius, lane, speed, expected}` | Expanding square, looking for the stationary `markers`; stops early once `expected` are found (0 = never) | What it found, when and where |
+| `patrol: {perimeter, laps, speed}` | Laps around a polygon | Laps flown |
+| `relay: {position, speed, duration}` | Holds a point as a radio relay; duration 0 = until the others finish | Share of the time the others were in radio range |
+| none | Waits at its slot | |
+
+While split up, each drone works at its own altitude (`layer_spacing` apart), so paths can cross safely. Two drones that do touch both fall. If a drone is lost, the rest carry on without it. Rotor wash between drones is not simulated.
+
+| Key in the fleet view | Action |
+|---|---|
+| `N` | Select the next drone |
+| `V` | Whole-fleet camera / follow the selected drone |
+| `C`, `P`, `+`/`-`, `Backspace`, `Esc` | As everywhere else (the F1 panel is single-drone only) |
+
+The panel at the top right shows how fast the simulation really runs. If it drops below x1.0 your computer can't keep up with that many drones; the flight stays correct, just slower. Lowering `physics_hz: 400` and `firmware_hz: 200` in the fleet file helps.
+
 ## Flight data
 
-Every headless mission writes `telemetry_<mission>.csv`. Add `--telemetry flight.csv` to record a manual or mission flight in the viewer; the file is written when you close the window. Then:
+Every headless mission writes `telemetry_<mission>.csv`. Add `--telemetry flight.csv` to record a manual or mission flight in the viewer; the file is written when you close the window. Fleets write one file per drone (`flight_A1.csv`, ...), and each can be plotted or replayed on its own. Then:
 
 ```bash
 .venv/Scripts/python plot_flight.py telemetry_demo.csv          # -> telemetry_demo.png

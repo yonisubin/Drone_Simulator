@@ -297,7 +297,7 @@ class Relay(Role):
     def report(self):
         if not self.samples:
             return "no other drones to link"
-        return f"drones in radio range {self.in_range / self.samples * 100:.0f}% of the time"
+        return f"others in range {self.in_range / self.samples * 100:.0f}% of the time"
 
 
 ROLES: dict[str, type[Role]] = {cls.kind: cls for cls in (Survey, Search, Patrol, Relay)}

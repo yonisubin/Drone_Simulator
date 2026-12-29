@@ -33,6 +33,10 @@ class TelemetryRecorder:
     def __init__(self, sim: Simulation, fc=None, step_name=None, rate_hz: float = 50.0) -> None:
         self.sim, self.fc, self.step_name = sim, fc, step_name
         self.period = 1.0 / rate_hz
+        self.clear()
+
+    def clear(self) -> None:
+        """Start over, e.g. after the sim was reset."""
         self.rows: list[list] = []
         self._next = 0.0
 
