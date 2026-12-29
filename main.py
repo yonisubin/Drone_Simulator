@@ -57,7 +57,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="starting flight mode for --mode manual (press M to cycle in flight)")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="drone config YAML")
     p.add_argument("--headless", action="store_true",
-                   help="run without graphics, faster than real time (missions and fleets)")
+                   help="run without graphics, as fast as the computer can (missions and fleets)")
     env = p.add_argument_group("environment overrides")
     env.add_argument("--wind", type=vec3, metavar="E,N,U", help="steady wind in m/s (world ENU)")
     env.add_argument("--gusts", type=float, metavar="SIGMA", help="gust intensity, m/s std dev")

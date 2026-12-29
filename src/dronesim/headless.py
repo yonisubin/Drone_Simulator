@@ -1,4 +1,4 @@
-"""Run a mission, or a whole fleet, without graphics, faster than real time."""
+"""Run a mission, or a whole fleet, without graphics, as fast as the computer can."""
 
 from __future__ import annotations
 
