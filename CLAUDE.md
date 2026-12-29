@@ -174,6 +174,7 @@ Fleets (`src/dronesim/fleet/`):
 - All tunable parameters live in `config/drone_default.yaml`: airframe, motors, aero, ground, environment, sensor noise, firmware gains and limits.
   - `config.py` loads them into frozen dataclasses. Newer sections use the generic `_build`, which rejects missing or unknown keys.
   - Don't hardcode physical constants or gains in modules.
+- The landscape (`viz/terrain.py`) is scenery and must not contradict the flat physics ground: keep it flat and empty within `clear_radius`. Pass large meshes to Ursina as `array`s (`_mesh`), never as lists.
 - Viz never uses Ursina's Euler `rotation` or `position` for physics objects. Convert through `viz/transforms.py` (`to_ursina`, `panda_matrix_rows`) and `drone_model.set_local_transform`.
   - Ursina is y-up and left-handed. Physics (x, y, z) maps to Ursina (x, z, y).
   - Ursina's `camera.fov` is horizontal.

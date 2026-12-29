@@ -43,6 +43,31 @@ class MotorBars(Entity):
             self.rpm_texts[i].text = f"{rpm[i]:5.0f}"
 
 
+class Backdrop(Entity):
+    """Dark, see-through panel behind a text, so it can be read against a bright sky."""
+
+    LINE, CHAR, PAD = 0.0245, 0.0151, 0.012  # sizes of the HUD font at scale 1, and the border
+
+    def __init__(self, text: Text) -> None:
+        super().__init__(parent=camera.ui, model="quad", color=color.rgba32(12, 18, 26, 105), z=0.1)
+        self.target = text
+        self.shown: str | None = None
+
+    def sync(self) -> None:
+        if self.target.text == self.shown:
+            return
+        self.shown = self.target.text
+        lines = self.shown.split("\n") if self.shown else []
+        self.enabled = bool(lines)
+        if not lines:
+            return
+        size = self.target.scale_x
+        width, height = max(map(len, lines)) * self.CHAR * size, len(lines) * self.LINE * size
+        right, up = self.target.origin[:2]  # where in the text its position is: -0.5 = left or bottom edge
+        self.scale = (width + 2 * self.PAD, height + 2 * self.PAD)
+        self.position = (self.target.x - right * width, self.target.y - up * height, 0.1)
+
+
 class Hud:
     def __init__(self, sim: Simulation, motor_names: list[str]) -> None:
         Text.default_font = "VeraMono.ttf"
@@ -53,6 +78,7 @@ class Hud:
                          color=color.light_gray)
         self.bars = MotorBars(len(motor_names), motor_names,
                               position=(0.5 * camera.aspect_ratio - 0.27, -0.42))
+        self.backdrops = [Backdrop(self.flight), Backdrop(self.help)]
         self.sim = sim      # the drone being shown
         self.clock = sim    # whose time scale and pause state apply (the fleet, in fleet mode)
         self.mode_name = ""
@@ -107,3 +133,5 @@ class Hud:
 
         motors = world.drone.motors
         self.bars.sync(sim.motor_command, motors.omega, motors.cfg.omega_max, motors.rpm)
+        for backdrop in self.backdrops:
+            backdrop.sync()

@@ -13,7 +13,6 @@ from panda3d.core import Filename, Point3, Vec3
 from ursina import (
     Entity,
     Mesh,
-    Sky,
     Text,
     Ursina,
     application,
@@ -30,16 +29,17 @@ from dronesim.math3d import quat_to_euler
 from dronesim.sim import Simulation
 from dronesim.telemetry import TelemetryRecorder
 from dronesim.viz.drone_model import DroneModel, disc_mesh, set_local_transform
-from dronesim.viz.hud import Hud
+from dronesim.viz.hud import Backdrop, Hud
+from dronesim.viz.terrain import Terrain
 from dronesim.viz.transforms import to_ursina
 
 TRAIL_POINTS = 600          # ~30 s of history
 TRAIL_INTERVAL = 0.05       # s between trail samples (sim time)
 WIND_ARROW_SCALE = 0.4      # m of arrow per m/s of wind
-GROUND_SIZE = 500.0         # m
+CLEAR_RADIUS = 100.0        # m around the start that is kept free of trees
 POLE_POSITION = (3.0, 4.0)  # m, ENU
 
-BASE_HELP = ("C camera | right-drag orbit | scroll zoom | P pause | +/- speed | Backspace reset | "
+BASE_HELP = ("C camera | G grid | right-drag orbit | scroll zoom | P pause | +/- speed | Backspace reset | "
              "F1 tuning | Esc quit")
 TUNING_HELP = "Tab next | [ ] or , . adjust | F1 hide"
 
@@ -122,7 +122,7 @@ class CameraRig:
         self.mode = "chase"
         self.distance = 4.0
         self.azimuth = np.pi      # rad, ENU: angle of camera position around the target
-        self.elevation = np.radians(20)
+        self.elevation = np.radians(11)  # low enough to see the horizon
 
     def toggle(self) -> None:
         self.mode = self.MODES[(self.MODES.index(self.mode) + 1) % len(self.MODES)]
@@ -172,18 +172,15 @@ def open_window() -> Ursina:
     return app
 
 
-def build_scene(pole=POLE_POSITION) -> None:
-    """Sky, ground grid, and a height pole with a marker every 5 m (red every 10 m)."""
-    Sky()
-    ground = Entity(model="plane", texture="white_cube", color=color.rgb32(110, 140, 100),
-                    texture_scale=(GROUND_SIZE / 2, GROUND_SIZE / 2))
-    ground.scale = (GROUND_SIZE, 1, GROUND_SIZE)
+def build_scene(pole=POLE_POSITION, center=(0.0, 0.0), clear_radius: float = CLEAR_RADIUS) -> Terrain:
+    """Landscape, and a height pole with a marker every 5 m (red every 10 m)."""
     px, py = pole
     for z in range(5, 55, 5):
         mark = Entity(model="cube", color=color.white if z % 10 else color.red)
         set_local_transform(mark, translation=(px, py, z), scale=(0.3, 0.3, 0.05))
     post = Entity(model="cube", color=color.light_gray)
     set_local_transform(post, translation=(px, py, 25), scale=(0.06, 0.06, 50))
+    return Terrain(center, clear_radius)
 
 
 def handle_clock_key(clock, key: str) -> bool:
@@ -215,7 +212,7 @@ class DroneViewer(Entity):
         super().__init__()
         self.sim = sim
         cfg = sim.cfg
-        build_scene()
+        self.terrain = build_scene()
 
         self.shadow = Entity(model=disc_mesh(0.3), color=color.rgba32(0, 0, 0, 90), double_sided=True)
         self.drone = DroneModel(cfg)
@@ -236,6 +233,8 @@ class DroneViewer(Entity):
         self.recorder = recorder
         self.tuning_text = Text(parent=camera.ui, position=(0.5 * camera.aspect_ratio - 0.02, 0.48),
                                 origin=(0.5, 0.5), scale=0.8, color=color.white, enabled=False)
+        self.tuning_backdrop = Backdrop(self.tuning_text)
+        self.tuning_backdrop.enabled = False
 
     def reset(self) -> None:
         self.sim.reset()
@@ -251,6 +250,8 @@ class DroneViewer(Entity):
             pass
         elif key == "backspace":
             self.reset()
+        elif key == "g":
+            self.terrain.toggle_grid()
         elif key == "scroll up":
             self.camera_rig.zoom(0.9)
         elif key == "scroll down":
@@ -294,11 +295,12 @@ class DroneViewer(Entity):
         if self.recorder is not None:
             self.recorder.maybe_record()
         if self.tuning is not None:
-            self.tuning_text.enabled = self.tuning.visible
+            self.tuning_text.enabled = self.tuning_backdrop.enabled = self.tuning.visible
             if self.tuning.visible:
                 text = "\n".join(["LIVE TUNING", *self.tuning.lines(), "", TUNING_HELP])
                 if text != self.tuning_text.text:  # rebuilding Ursina text is costly; only on change
                     self.tuning_text.text = text
+                    self.tuning_backdrop.sync()
 
         world = self.sim.world
         s = world.drone.state

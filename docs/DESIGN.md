@@ -599,6 +599,9 @@ Two parts of the plan depend on fleet size. Every drone has its own layer, so th
 
 ## 6. Tools around the core
 
+- **Landscape** (`viz/terrain.py`): meadow, hills, mountains, trees, grass and sky, generated from a fixed seed, so there are no image files to ship.
+  - It is scenery only. The physics ground is the plane z = 0, so the land is exactly flat and treeless within a clear radius (100 m, or a fleet's work area plus 30 m), and tests check that.
+  - Sunlight and haze are baked into vertex colours instead of being computed by shaders. That is right because the sun never moves and flights stay near the middle, and it keeps drawing cheap.
 - **Telemetry** (`telemetry.py`): truth, estimate, hold targets, motor commands and RPM, wind, density, crash flag, and battery voltage, written as CSV.
   - Headless runs sample at 50 Hz of sim time.
   - The viewer samples once per frame and writes the file on exit through `atexit`, however the window closes.
@@ -613,7 +616,7 @@ Two parts of the plan depend on fleet size. Every drone has its own layer, so th
 
 ## 7. How correctness is established
 
-There are 294 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
+There are 300 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
 
 Every physics or firmware feature got such a test when it was written. Many of the design decisions above were *discovered* by a test failing, then traced to a real cause:
 

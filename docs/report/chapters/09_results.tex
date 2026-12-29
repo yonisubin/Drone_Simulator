@@ -7,7 +7,7 @@ simulator run made by the figure-generation script or from an assertion in the t
 % ==================================================================================================
 \section{Test strategy and inventory}\label{sec:res-strategy}
 
-The suite contains 294 automated tests (\cref{tab:tests}), 42 of which fly the full closed loop for
+The suite contains 300 automated tests (\cref{tab:tests}), 42 of which fly the full closed loop for
 many simulated seconds and are marked as ``flight'' tests. As described in
 \cref{sec:method-tests}, tests assert physically meaningful outcomes against independent
 references, so that they validate the \emph{model} rather than restating the implementation.
@@ -38,9 +38,10 @@ references, so that they validate the \emph{model} rather than restating the imp
 \code{test\_fleet\_simulation} & 5 & pads and shared clock; shared gusts, independent sensors; collisions; reset; pause \\
 \code{test\_fleet\_setup} & 19 & setup form: editing, validation, loading, saving \\
 \code{test\_flight\_log} & 9 & fleets computed in advance: storage, playback accuracy, stopping early; tall stacks of layers \\
+\code{test\_terrain} & 6 & scenery flat and clear where drones fly; seamless ground texture \\
 \code{test\_viz\_smoke} & 7 & viewer modules import; scripted keys; pilot interfaces \\
 \midrule
-\textbf{Total} & \textbf{294} & \\
+\textbf{Total} & \textbf{300} & \\
 \bottomrule
 \end{tabularx}
 \end{table}

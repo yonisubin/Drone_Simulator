@@ -13,7 +13,7 @@ from ursina import Entity, Text, application, camera, color, destroy, scene, tim
 from dronesim.config import DroneConfig
 from dronesim.control.fleet_setup import SetupForm
 from dronesim.fleet.config import LIVE_MAX_DRONES, FleetConfig
-from dronesim.fleet.coordinator import Coordinator
+from dronesim.fleet.coordinator import Coordinator, fleet_layout
 from dronesim.fleet.flight_log import FleetLogRecorder, FleetReplay, FlightLog, ReplayCoordinator, default_log_path
 from dronesim.fleet.simulation import FleetSimulation
 from dronesim.headless import FleetRun
@@ -29,7 +29,7 @@ from dronesim.viz.app import (
     open_window,
 )
 from dronesim.viz.drone_model import DroneModel, SimpleDroneModel, disc_mesh, set_local_transform
-from dronesim.viz.hud import Hud
+from dronesim.viz.hud import Backdrop, Hud
 from dronesim.viz.setup_screen import DRONE_COLORS, SetupScreen
 from dronesim.viz.transforms import to_ursina
 
@@ -41,9 +41,19 @@ COMPUTE_SLICE = 0.1      # s of computing per drawn frame, so the window keeps r
 GROUND_LINE_HEIGHT = 0.04  # m, keeps painted lines from flickering through the ground
 SPEED_SMOOTHING = 1.0    # s, averaging time of the achieved-speed readout
 
-HELP = ("N next drone | V whole fleet / one drone | C chase / orbit | right-drag orbit | scroll zoom\n"
+HELP = ("N next drone | V whole fleet / one drone | C chase / orbit | G grid | right-drag orbit | scroll zoom\n"
         "P pause | +/- speed | Backspace restart | Esc quit")
 REPLAY_HELP = HELP.replace("Backspace restart", f"left/right skip {SEEK_STEP:g} s | Backspace restart")
+
+
+def _flight_area(fleet: FleetConfig) -> tuple[np.ndarray, float]:
+    """Centre and radius (m) of a circle around everywhere the plan sends a drone."""
+    layout = fleet_layout(fleet)
+    places = [fleet.pads, layout.assembly + layout.offsets, layout.deploy + layout.offsets]
+    places += [d.role.path() for d in fleet.drones if d.role is not None]
+    points = np.vstack(places)
+    center = (points.min(axis=0) + points.max(axis=0)) / 2
+    return center, float(np.linalg.norm(points - center, axis=1).max())
 
 
 class FleetViewer(Entity):
@@ -58,7 +68,8 @@ class FleetViewer(Entity):
         cfg, fleet = sim.cfg, coordinator.fleet
         n = len(sim.sims)
         pads = coordinator.pads
-        build_scene(pole=(pads[:, 0].max() + 4.0, pads[:, 1].min()))
+        center, reach = _flight_area(fleet)
+        self.terrain = build_scene((pads[:, 0].max() + 4.0, pads[:, 1].min()), center, reach + 30.0)
 
         self.colors = [DRONE_COLORS[i % len(DRONE_COLORS)] for i in range(n)]
         self.crowd = n > LIVE_MAX_DRONES
@@ -75,7 +86,7 @@ class FleetViewer(Entity):
 
         self.camera_rig = CameraRig()
         self.camera_rig.azimuth = np.radians(fleet.formation.heading) + np.pi
-        self.camera_rig.elevation = np.radians(30)
+        self.camera_rig.elevation = np.radians(20)
         self.zoom = 1.0          # user zoom on top of the automatic whole-fleet distance
         self._fleet_distance = 30.0
         self._target: np.ndarray | None = None
@@ -86,6 +97,7 @@ class FleetViewer(Entity):
         self.hud.help_text = REPLAY_HELP if self.replaying else HELP
         self.panel = Text(parent=camera.ui, position=(0.5 * camera.aspect_ratio - 0.72, 0.48), scale=0.8,
                           origin=(-0.5, 0.5))
+        self.panel_backdrop = Backdrop(self.panel)
         self.achieved = 0.0
 
     def _paint_ground(self) -> None:
@@ -130,6 +142,8 @@ class FleetViewer(Entity):
             self.camera_rig.toggle()
         elif key == "backspace":
             self.reset()
+        elif key == "g":
+            self.terrain.toggle_grid()
         elif self.replaying and key.removesuffix(" hold") in ("left arrow", "right arrow"):
             self.sim.seek(self.sim.time + (SEEK_STEP if key.startswith("right") else -SEEK_STEP))
             self._restart_trails()
@@ -174,6 +188,7 @@ class FleetViewer(Entity):
         text = self._panel_text()
         if text != self.panel.text:  # rebuilding Ursina text is costly; only on change
             self.panel.text = text
+            self.panel_backdrop.sync()
 
     def _move_camera(self, dt: float) -> None:
         positions = self.sim.positions

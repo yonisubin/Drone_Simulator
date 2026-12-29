@@ -26,10 +26,13 @@ With no options, it runs a 3-second demo: the drone falls from 30 m, brakes at f
 | Key | Action |
 |---|---|
 | `C` | Switch between chase and orbit camera; right-drag to orbit, scroll to zoom |
+| `G` | Show or hide a 2 m ground grid, useful for judging speed and distance |
 | `P` | Pause |
 | `+` / `-` | Speed up / slow down simulated time |
 | `Backspace` | Restart |
 | `Esc` | Quit |
+
+The landscape is scenery. The ground is flat and clear for 100 m around the start (for a fleet, around its whole work area). Trees begin beyond that and hills another 120 m further out, but nothing there is solid: the physics only knows flat ground, so a drone flies straight through them.
 
 ## 1. Fly it yourself
 
