@@ -194,6 +194,11 @@ class FleetRunner(MissionRunner):
         self.beacons.send(self.number, position, est.velocity, aim, goal, rank, stops)
 
     def _decide(self, t: float) -> None:
+        if self.beacons.rank[self.number] == Rank.FIXED:
+            # Just finished something it couldn't dodge in, and the others still believe that. Nobody
+            # expects it to move or to share a detour yet, so it waits for its next beacon (0.2 s).
+            self.avoiding, self._dodge, self._aim = [], np.zeros(3), np.zeros(3)
+            return
         est, wanted = self.fc.estimate, self.wanted_velocity()
         v, peers = safe_velocity(self.beacons, self.number, t, est.position + self.pad, est.velocity,
                                  wanted, self.min_distance)

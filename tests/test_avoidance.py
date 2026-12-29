@@ -114,6 +114,20 @@ def test_dodging_never_goes_into_the_ground():
     assert v[2] > -0.3 and np.hypot(v[0], v[1]) > 0.5   # so it goes sideways
 
 
+def test_a_fast_pair_is_judged_at_its_closest_moment():
+    """0.4 s from now they are past each other, but on the way they come closer than allowed."""
+    b = beacons(([0, 0, 10], [2.5, 0, 0], [30, 0, 10], Rank.MOVING), ([0.8, 3.2, 10], [-2.5, 0, 0], [-30, 3.2, 10], Rank.MOVING))
+    v, avoided = safe_velocity(b, 0, 0.0, b.position[0], b.velocity[0], np.array([2.5, 0, 0]), DISTANCE)
+    assert avoided == [1] and v[1] < -0.1
+
+
+def test_right_of_way_covers_only_what_was_announced():
+    """A drone working on the spot has said that it stays. When its next step begins, it can't dash off at a neighbour."""
+    b = beacons(([0, 0, 10], [0, 0, 0], [0, 0, 10], Rank.WORKING), ([3.8, 0, 10], [0, 0, 0], [3.8, 9, 10], Rank.MOVING))
+    v, avoided = safe_velocity(b, 0, 0.0, b.position[0], b.velocity[0], np.array([3.0, 0, 0]), DISTANCE)
+    assert avoided == [1] and v[0] < 0.5
+
+
 # --- scripts -------------------------------------------------------------------------------------
 
 def script(*steps, **params):
@@ -209,3 +223,18 @@ def test_scripts_work_inside_a_formation():
                    {"pad": [8, 0]}]})
     assert result.outcome == "complete" and sim.min_separation > 1.4   # the layers are 2 m apart outside the task
     assert not any(r.notes for r in c.runners)
+
+
+@pytest.mark.flight
+def test_a_crowd_that_has_just_taken_off_keeps_the_distance():
+    """Right after take-off the last messages still say "I can't dodge"; nobody may set off relying on the others.
+    This crowd once came to 2.98 m there."""
+    rng = np.random.default_rng(2)
+    drones = [{"pad": [4 * (i % 5), 4 * (i // 5)], "role": {"script": {"altitude": 8, "steps": [
+        {"goto": [float(rng.uniform(-20, 20)), float(rng.uniform(-20, 20)), float(rng.uniform(8, 14))]}
+        for _ in range(6)]}}} for i in range(10)]
+    fleet = fleet_from_dict({"formation": {"type": "none"}, "min_distance": DISTANCE, "radio_range": 80,
+                             "environment": {"wind": [4, 0, 0], "gusts": 1.0}, "drones": drones})
+    sim, coordinator = build_fleet(fleet, load_config())
+    sim.run_for(9.0)
+    assert not coordinator.lost and sim.min_separation >= DISTANCE + 0.1

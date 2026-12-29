@@ -29,6 +29,8 @@ import numpy as np
 MARGIN = 0.7            # m kept on top of the minimum distance: position noise and braking lag
 HORIZON = 4.0           # s; conflicts further ahead than this are left alone
 LAG = 0.4               # s a drone takes to reach a newly chosen velocity
+ACCELERATION = 3.0      # m/s^2; a big change of velocity takes longer than LAG
+CREEP = 0.2             # m/s; how far a drone with right of way may go beyond what it last announced
 RECOVERY = 1.0          # s to restore the distance if it is ever undercut
 MAX_CLIMB, MAX_SINK = 2.5, 1.8   # m/s while dodging, a little inside the flight controller's limits
 MAX_DODGE_SPEED = 4.0   # m/s horizontally
@@ -103,11 +105,27 @@ def _pick_a_side(offset: np.ndarray, relative: np.ndarray) -> np.ndarray:
     return offset - HEAD_ON * d * side      # as if the other were slightly to the opposite side
 
 
+def _part(share: float, change: float, creep: float) -> float:
+    if change <= 0.0:
+        return 0.5 * change
+    return share * change if share > 0.0 else -creep
+
+
+def _overshoot(velocity: np.ndarray, aim: np.ndarray) -> np.ndarray:
+    """How much further a drone gets while changing from velocity to aim than `LAG` accounts for."""
+    change = velocity - aim
+    size = np.linalg.norm(change, axis=-1, keepdims=True)
+    return np.maximum(0.0, size / (2.0 * ACCELERATION) - LAG) * change
+
+
 def orca_plane(offset: np.ndarray, own: np.ndarray, other: np.ndarray, distance: float,
                share: float) -> tuple[np.ndarray, float]:
     """(n, b): a velocity v of ours is allowed if n @ v >= b.
 
-    offset: from us to the other drone; own, other: current velocities.
+    offset: from us to the other drone; own, other: the velocities both announced.
+    If they need to change, `share` of the change is ours. If there is room to spare, each may use half
+    of it, whoever has right of way. Right of way also covers only what was announced: without a share
+    we may still not turn towards the other faster than it can react (`CREEP` per decision).
     """
     relative = own - other
     offset = _pick_a_side(offset, relative)
@@ -115,7 +133,7 @@ def orca_plane(offset: np.ndarray, own: np.ndarray, other: np.ndarray, distance:
     if d2 <= r2:            # already too close: open the gap again, never narrow it
         d = np.sqrt(d2)
         n = -offset / d
-        return n, float(n @ own) + share * ((distance - d) / RECOVERY - float(n @ relative))
+        return n, float(n @ own) + _part(share, (distance - d) / RECOVERY - float(n @ relative), 0.0)
     w = relative - offset / HORIZON
     along = float(w @ offset)
     if along < 0.0 and along * along > r2 * float(w @ w):
@@ -129,7 +147,7 @@ def orca_plane(offset: np.ndarray, own: np.ndarray, other: np.ndarray, distance:
         radius = distance * t                   # its side
     length = float(np.linalg.norm(w))
     n = w / length if length > 1e-6 else -offset / np.sqrt(d2)
-    return n, float(n @ own) + share * (radius - length)
+    return n, float(n @ own) + _part(share, radius - length, CREEP)
 
 
 def nearest_allowed(wanted: np.ndarray, normals: np.ndarray, bounds: np.ndarray,
@@ -173,7 +191,12 @@ def safe_velocity(beacons: Beacons, i: int, now: float, position: np.ndarray, ve
     distance = min_distance + MARGIN
     offsets = beacons.position + beacons.velocity * (now - beacons.t) - position    # where they are by now
     gaps = np.linalg.norm(offsets, axis=1)
-    offsets = offsets + LAG * (beacons.velocity - velocity)     # and after both have reacted
+    # ... and after both have reacted, or when they pass each other if that is sooner: a fast pair would
+    # otherwise look safely past each other while its closest moment is still to come
+    closing = beacons.velocity - velocity
+    passing = -np.einsum("ij,ij->i", offsets, closing) / np.maximum(np.einsum("ij,ij->i", closing, closing), 1e-9)
+    offsets = offsets + np.clip(passing, 0.0, LAG)[:, None] * closing \
+        + _overshoot(beacons.velocity, beacons.aim) - _overshoot(velocity, beacons.aim[i])
     speeds = np.linalg.norm(beacons.aim, axis=1)
     reach = distance + HORIZON * (np.maximum(speeds, np.linalg.norm(beacons.velocity, axis=1))
                                   + max(np.linalg.norm(velocity), np.linalg.norm(wanted)))
@@ -184,9 +207,9 @@ def safe_velocity(beacons: Beacons, i: int, now: float, position: np.ndarray, ve
         share = share_of_detour(beacons, i, j, distance)
         if share == 0.0 and gaps[j] < min_distance and beacons.rank[i] != Rank.FIXED:
             share = 0.5     # right of way or not, never sit still inside the minimum distance
+        planes.append(orca_plane(offsets[j], aim, beacons.aim[j], distance, share))
+        peers.append(int(j))
         if share > 0.0:
-            planes.append(orca_plane(offsets[j], aim, beacons.aim[j], distance, share))
-            peers.append(int(j))
             to_goal = float(np.linalg.norm(beacons.goal[j] - beacons.position[j]))
             if beacons.stops[j] and 0.5 < to_goal < HORIZON * speeds[j]:
                 parked = beacons.goal[j] - position - LAG * velocity
