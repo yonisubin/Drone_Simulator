@@ -1,11 +1,12 @@
 \chapter{Fleets: Formations and Missions}\label{ch:fleets}
 
-The previous chapters describe one drone. This chapter describes how one controller flies up to
-eight of them: how they are arranged into formations, how a fleet mission runs from take-off to
+The previous chapters describe one drone. This chapter describes how one controller flies
+many of them: how they are arranged into formations, how a fleet mission runs from take-off to
 landing, how the drones are kept apart, and what each drone does once the formation splits up.
 
 Everything about a fleet is decided before take-off, in a fleet file (\cref{app:fleets}) or on the
-setup screen (\cref{sec:fleet-setup}). The roles are deliberately limited to observation and
+setup screen (\cref{sec:fleet-setup}). Up to eight drones can be flown live; larger fleets are
+computed first and watched afterwards (\cref{sec:fleet-precompute}). The roles are deliberately limited to observation and
 communication tasks: surveying, searching for stationary markers, patrolling and relaying radio.
 None of them is a weapon, and none follows a moving target.
 
@@ -127,8 +128,10 @@ position \(\vect c_0\) and chooses the assignment \(\pi\) with the least total t
   \bigl\lVert \vect p_{\text{pad},i} - (\vect c_0 + \vect o_{\pi(i)}) \bigr\rVert .
   \label{eq:assignment}
 \end{equation}
-With at most eight drones there are at most \(8! = 40\,320\) assignments, so all of them are tried
-and the result is exact. Each drone keeps its slot for the whole flight.
+The number of assignments is \(n!\), which is already \(40\,320\) for eight drones and hopeless for
+twenty. The coordinator therefore uses the Hungarian algorithm \cite{kuhn1955hungarian}, which finds the
+same exact optimum in a number of steps proportional to \(n^3\). A test compares it with trying every
+assignment. Each drone keeps its slot for the whole flight.
 
 % ==================================================================================================
 \section{Moving in formation}\label{sec:fleet-moving}
@@ -246,6 +249,10 @@ separation to the other is the dangerous moment, so it is only done vertically, 
 over their own slots, and only after a synchronisation point has confirmed that everyone is in
 place. Take-off and landing are also vertical, over pads at least \(2\unit{m}\) apart.
 
+The layers add up: with the default settings, the highest of 50 drones works at \(108\unit{m}\). Time
+limits therefore grow with the height of the layer, and a drone above \(20\unit{m}\) first descends to
+\(20\unit{m}\) at full speed before it begins the slow final landing.
+
 \begin{decision}{Separation by plan instead of by avoidance}
 Avoidance algorithms react to other vehicles at close range. They are hard to tune, and they can
 deadlock or push a drone off its task. Here every path is known before take-off, so conflicts can be
@@ -361,7 +368,8 @@ which drone. \Cref{app:fleets} explains the format.
 The same settings can be edited in the 3D window before the flight (\cref{fig:shot-setup}). The
 screen shows the fleet's settings, those of one drone at a time, and a map with the pads, the formation
 at the deployment point and the work areas. Every change is checked immediately. While something is
-invalid, the start button is disabled and the reason is shown. Fleets can be loaded from and
+invalid, the start buttons are disabled and the reason is shown. One button flies the fleet live and the
+other computes it first (\cref{sec:fleet-precompute}); above eight drones only the second is available. Fleets can be loaded from and
 saved to files, so the screen and the files are interchangeable.
 
 \begin{figure}[ht]
@@ -377,3 +385,35 @@ imports, and the 3D layer only draws the rows and passes on keys and clicks. The
 screen can therefore be tested like any other code, and the form cannot accept a fleet that the file
 loader would reject, because both use the same validation.
 \end{decision}
+
+% ==================================================================================================
+\section{Simulating first and watching afterwards}\label{sec:fleet-precompute}
+
+Live flight ties the simulation to the clock: every second of flight must be computed within a second.
+The cost of a fleet grows in proportion to its size (\cref{sec:res-performance}), so live flight is
+limited to eight drones. If the flight is computed first and shown afterwards, the clock no longer matters
+and neither does the number of drones.
+
+\paragraph{Computing.} The flight runs without graphics, either from the command line or behind a progress
+screen in the 3D window. The window computes for \(0.1\unit{s}\) per drawn frame, so it keeps
+responding: the flight can be cancelled, or stopped early to watch the part that is finished. The
+simulation itself is exactly the one used live, with the same physics, sensors and coordinator.
+
+\paragraph{Recording.} The position, velocity, attitude, rotor speeds, motor commands and wind of each drone
+are stored at \(25\unit{Hz}\), together with its phase, its current step and its role's score whenever
+these change. One compressed file holds the whole flight and the fleet description, so it can be
+watched again at any time.
+
+\paragraph{Playback.} The viewer shows a recording with the same display as a live flight, but nothing is
+simulated. For each frame, playback looks up the two samples around the current moment and interpolates
+between them, with attitudes interpolated as quaternions (\cref{ch:tooling}). The work per frame is the same at
+every playback speed, and skipping forward or back is immediate. With more than eight drones, each is
+drawn as one simple shape and only the selected one is labelled (\cref{fig:shot-crowd}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.92\linewidth]{shot_crowd}
+\caption[Fifty drones, computed in advance]{Playback of a flight with 50 drones that was computed in advance. The
+panel at the top right counts the drones in each phase and lists those around the selected one.}
+\label{fig:shot-crowd}
+\end{figure}

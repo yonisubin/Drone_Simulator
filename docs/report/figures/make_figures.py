@@ -684,20 +684,26 @@ def fig_fleet_cost():
     """Wall time per simulated second; machine dependent, so run it with nothing else running."""
     from time import perf_counter
 
-    from dronesim.fleet.config import load_fleet
+    from dronesim.fleet.config import fleet_from_dict, load_fleet
     from dronesim.fleet.coordinator import build_fleet
 
-    def cost(sim) -> float:
+    def cost(sim, seconds=20.0) -> float:
         sim.run_for(5.0)  # past the start-up transients
         start = perf_counter()
-        sim.run_for(20.0)
-        return (perf_counter() - start) / 20.0
+        sim.run_for(seconds)
+        return (perf_counter() - start) / seconds
 
     fleet = load_fleet(ROOT / "fleets" / "box_of_eight.yaml")
     RESULTS["cost_one_drone"] = cost(airborne(load_config(), settle=0.0)[0])
     RESULTS["cost_eight_drones"] = cost(build_fleet(fleet, load_config())[0])
     RESULTS["speed_one_drone"] = 1.0 / RESULTS["cost_one_drone"]
     RESULTS["speed_eight_drones"] = 1.0 / RESULTS["cost_eight_drones"]
+
+    fifty = fleet_from_dict({"formation": {"type": "box"},
+                             "drones": [{"pad": [3 * (i % 8), 3 * (i // 8)]} for i in range(50)]})
+    RESULTS["cost_fifty_drones"] = cost(build_fleet(fifty, load_config())[0], seconds=5.0)
+    RESULTS["speed_fifty_drones"] = 1.0 / RESULTS["cost_fifty_drones"]
+    RESULTS["fifty_drones_wait"] = RESULTS["cost_fifty_drones"] * 300.0 / 60.0  # min, for a 5 min flight
     print("  (timings only)")
 
 
@@ -748,7 +754,8 @@ FORMATS = {
     "fleet_slot_error_rms": "{:.2f}", "fleet_survey_coverage": "{:.0f}", "fleet_marker_found_time": "{:.0f}",
     "fleet_patrol_laps": "{:.0f}", "fleet_relay_link": "{:.0f}", "fleet_landing_error_max": "{:.2f}",
     "fleet_transit_time": "{:.0f}", "cost_one_drone": "{:.2f}", "cost_eight_drones": "{:.2f}",
-    "speed_one_drone": "{:.1f}", "speed_eight_drones": "{:.1f}",
+    "speed_one_drone": "{:.1f}", "speed_eight_drones": "{:.1f}", "cost_fifty_drones": "{:.1f}",
+    "speed_fifty_drones": "{:.2f}", "fifty_drones_wait": "{:.0f}",
 }
 
 
