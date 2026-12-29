@@ -29,9 +29,9 @@ class DronePhysics:
     def weight(self) -> float:
         return self.cfg.frame.mass * self.cfg.sim.gravity
 
-    def reset(self, state: RigidBodyState | None = None, motor_omega=None) -> None:
+    def reset(self, state: RigidBodyState | None = None) -> None:
         self.body.reset(state)
-        self.motors.reset(motor_omega)
+        self.motors.reset()
         if self.battery is not None:
             self.battery.reset()
             self.motors.speed_factor = self.battery.speed_factor

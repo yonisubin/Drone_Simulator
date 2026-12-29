@@ -94,8 +94,6 @@ class FlightController:
         self.setpoint = Setpoint()
         self.motor_command = np.zeros(self.af.motor_count)
         self.collective = 0.0
-        self.rate_setpoint = np.zeros(3)
-        self.attitude_setpoint = np.array([1.0, 0.0, 0.0, 0.0])
         self._land_timer = 0.0
         self._reset_controllers()
         self._capture_holds()
@@ -180,7 +178,7 @@ class FlightController:
             rate_sp = self._attitude_to_rates(sp, est, q_sp)
         torque = self._rates_to_torque(est, rate_sp, dt)
 
-        self.collective, self.attitude_setpoint, self.rate_setpoint = collective, q_sp, rate_sp
+        self.collective = collective
         self.motor_command = np.maximum(self.mixer.commands(collective, torque), self.fw.idle_command)
         self._detect_landing(sp, est, dt)
         return self.motor_command

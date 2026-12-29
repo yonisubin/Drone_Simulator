@@ -41,6 +41,8 @@ class TelemetryRecorder:
         self._next = 0.0
 
     def maybe_record(self) -> None:
+        if self.rows and self.sim.time < self.rows[-1][0] - 1e-3:   # the sim was reset: keep the latest flight only
+            self.clear()
         if self.sim.time + 1e-9 >= self._next:
             self.record()
             self._next = self.sim.time + self.period
@@ -91,6 +93,8 @@ def load_telemetry(path: str | Path) -> dict[str, np.ndarray]:
         rows = list(csv.DictReader(f))
     if not rows:
         raise ValueError(f"{path}: no telemetry rows")
+    if any(None in r or None in r.values() for r in rows):
+        raise ValueError(f"{path}: a row has the wrong number of columns (is the file cut off?)")
     data: dict[str, np.ndarray] = {}
     for key in rows[0]:
         values = [r[key] for r in rows]

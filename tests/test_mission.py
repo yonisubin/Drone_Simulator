@@ -4,16 +4,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import main
 from conftest import flight_config
 from dronesim.config import load_config, with_environment
 from dronesim.control.mission import (
-    Flip,
-    Goto,
     Mission,
     MissionError,
     MissionRunner,
     load_mission,
-    make_step,
     mission_from_dict,
 )
 from dronesim.firmware.flight_controller import FlightController
@@ -58,6 +56,32 @@ def test_yaml_style_steps_parse():
 def test_bad_missions_give_clear_errors(steps, message):
     with pytest.raises(MissionError, match=message.replace("[", r"\[").replace("]", r"\]").replace("(", r"\(").replace(")", r"\)")):
         build(steps)
+
+
+@pytest.mark.parametrize("step", [
+    {"goto": {"position": [5, 0, 3], "speed": -2}},     # used to fly away from the target
+    {"goto": {"position": [5, 0, 3], "speed": 0}},
+    {"goto": {"position": [5, 0, float("nan")]}},
+    {"goto": {"position": [5, 0, 3], "speed": "fast"}},
+    {"goto": {"position": [5, [0], 3]}},
+    {"circle": {"center": [0, 0], "radius": 0}},
+    {"circle": {"center": [0, 0], "radius": 5, "speed": 0}},
+    {"land": {"speed": -1}},                            # used to climb
+    {"hover": {"duration": "long"}},
+    {"motors": {"cmd": [0.5, 0.5], "duration": 1}},     # used to fail only once in the air
+])
+def test_values_that_cannot_be_flown_are_rejected_at_load(step):
+    with pytest.raises(MissionError, match=r"step 2"):
+        build(["arm", step])
+
+
+@pytest.mark.parametrize("text", ["- arm", "steps: 5", "steps: [{hover: ", "steps: [arm]\nenvironment: {wind: 5}",
+                                  "steps: [arm]\nenvironment: {gusts: strong}", "steps: [arm]\nname: 2026-13-45"])
+def test_broken_mission_files_exit_with_an_error(tmp_path, text, capsys):
+    f = tmp_path / "bad.yaml"
+    f.write_text(text)
+    assert main.main(["--mode", "mission", "--headless", "--mission", str(f)]) == 2
+    assert "error loading mission" in capsys.readouterr().out
 
 
 def test_unknown_environment_key_rejected():

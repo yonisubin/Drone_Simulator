@@ -19,8 +19,8 @@ from dronesim.headless import fly_mission_headless
 from dronesim.math3d import quat_conjugate, quat_multiply
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.physics.world import PhysicsWorld
-from dronesim.sim import Simulation
-from dronesim.telemetry import TelemetryRecorder, load_telemetry
+from dronesim.sim import Simulation, TimedCommandSequence
+from dronesim.telemetry import COLUMNS, TelemetryRecorder, load_telemetry
 
 CFG = load_config()
 
@@ -188,3 +188,46 @@ def test_usage_guide_names_every_command_line_option(capsys):
     options = set(re.findall(r"--[a-z][a-z-]+", capsys.readouterr().out))
     guide = (Path(main.__file__).parent / "docs" / "USAGE.md").read_text(encoding="utf-8")
     assert set(re.findall(r"--[a-z][a-z-]+", guide)) == options
+
+
+def test_recording_starts_over_when_the_flight_does():
+    world_sim = Simulation(CFG, TimedCommandSequence([(1.0, [0.0] * 4)]), RigidBodyState())
+    rec = TelemetryRecorder(world_sim)
+    for _ in range(50):
+        world_sim.run_for(0.02)
+        rec.maybe_record()
+    world_sim.reset()
+    for _ in range(10):
+        world_sim.run_for(0.02)
+        rec.maybe_record()
+    times = [row[0] for row in rec.rows]
+    assert len(times) == 10 and times == sorted(times)
+
+
+def test_a_cut_off_recording_is_refused(tmp_path, capsys):
+    f = tmp_path / "cut.csv"
+    f.write_text(",".join(COLUMNS) + "\n0.02,arm,1.0")
+    assert main.main(["--mode", "replay", "--replay", str(f)]) == 2
+    assert plot_flight.main([str(f)]) == 2
+    assert "cut off" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", [["mission", "--mission", "missions/demo.yaml"],
+                                  ["fleet", "--fleet", "fleets/survey_demo.yaml"]])
+def test_a_missing_telemetry_folder_is_reported_before_the_flight(tmp_path, mode, capsys):
+    with pytest.raises(SystemExit):
+        main.main(["--mode", *mode, "--headless", "--telemetry", str(tmp_path / "nowhere" / "x.csv")])
+    assert "does not exist" in capsys.readouterr().err
+
+
+@pytest.mark.flight
+def test_a_failed_csv_does_not_lose_the_fleet_flight(tmp_path, capsys):
+    fleet = tmp_path / "one.yaml"
+    fleet.write_text("formation: {type: none, altitude: 3}\n"
+                     "drones: [{pad: [0, 0], role: {script: {steps: [{goto: [1, 0, 3]}]}}}]\n")
+    (tmp_path / "x_D1.csv").mkdir()     # can't be written, like a file that a spreadsheet has open
+    log = tmp_path / "log.npz"
+    assert main.main(["--mode", "fleet", "--fleet", str(fleet), "--headless", "--log", str(log),
+                      "--telemetry", str(tmp_path / "x.csv")]) == 0
+    assert "could not save the telemetry" in capsys.readouterr().out
+    assert log.exists() and (tmp_path / "log_motors.npz").exists()

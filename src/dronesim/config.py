@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 import typing
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 from pathlib import Path
 
 import yaml
 
+MOTOR_COUNT = 4     # the keyboard, the recordings and the fleet logs all count on it
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "drone_default.yaml"
 
 
@@ -44,6 +45,10 @@ class MotorConfig:
     k_thrust: float
     k_torque: float
     layout: tuple[MotorSlot, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.layout) != MOTOR_COUNT:
+            raise ValueError(f"motor layout must list {MOTOR_COUNT} motors, got {len(self.layout)}")
 
 
 @dataclass(frozen=True)
@@ -102,6 +107,8 @@ class SimConfig:
     gravity: float
 
     def __post_init__(self) -> None:
+        if self.physics_hz < 1 or self.firmware_hz < 1:
+            raise ValueError("physics_hz and firmware_hz must be at least 1")
         if self.physics_hz % self.firmware_hz != 0:
             raise ValueError("firmware_hz must evenly divide physics_hz")
 
@@ -208,6 +215,8 @@ class DroneConfig:
 
 def _build(cls, data):
     """Recursively build a (frozen) dataclass from a YAML dict, casting leaves to the annotated type."""
+    if not isinstance(data, dict):
+        raise ValueError(f"{cls.__name__}: expected 'key: value' pairs, got {data!r}")
     hints = typing.get_type_hints(cls)
     missing = {f.name for f in fields(cls)} - set(data)
     unknown = set(data) - {f.name for f in fields(cls)}
@@ -228,50 +237,10 @@ def _build(cls, data):
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> DroneConfig:
     with open(path, encoding="utf-8") as f:
-        raw = yaml.safe_load(f)
-
-    frame = raw["frame"]
-    motor = raw["motor"]
-    env = raw["environment"]
-    wind = env["wind"]
-    return DroneConfig(
-        frame=FrameConfig(
-            mass=float(frame["mass"]),
-            arm_length=float(frame["arm_length"]),
-            inertia=tuple(float(v) for v in frame["inertia"]),
-        ),
-        motor=MotorConfig(
-            omega_max=float(motor["omega_max"]),
-            time_constant=float(motor["time_constant"]),
-            k_thrust=float(motor["k_thrust"]),
-            k_torque=float(motor["k_torque"]),
-            layout=tuple(MotorSlot(float(m["angle_deg"]), m["spin"]) for m in motor["layout"]),
-        ),
-        aero=_build(AeroConfig, raw["aero"]),
-        battery=_build(BatteryConfig, raw["battery"]),
-        ground=GroundConfig(**{k: float(v) for k, v in raw["ground"].items()}),
-        environment=EnvironmentConfig(
-            ground_altitude=float(env["ground_altitude"]),
-            temperature_offset=float(env["temperature_offset"]),
-            gravity_varies_with_altitude=bool(env["gravity_varies_with_altitude"]),
-            wind=WindConfig(
-                steady=tuple(float(v) for v in wind["steady"]),
-                gust_intensity=float(wind["gust_intensity"]),
-                gust_vertical_ratio=float(wind["gust_vertical_ratio"]),
-                gust_timescale=float(wind["gust_timescale"]),
-                shear_exponent=float(wind["shear_exponent"]),
-                reference_height=float(wind["reference_height"]),
-                seed=int(wind["seed"]),
-            ),
-        ),
-        sensors=_build(SensorConfig, raw["sensors"]),
-        firmware=_build(FirmwareConfig, raw["firmware"]),
-        sim=SimConfig(
-            physics_hz=int(raw["sim"]["physics_hz"]),
-            firmware_hz=int(raw["sim"]["firmware_hz"]),
-            gravity=float(raw["sim"]["gravity"]),
-        ),
-    )
+        try:
+            return config_from_dict(yaml.safe_load(f))
+        except (yaml.YAMLError, TypeError) as e:
+            raise ValueError(f"not a valid drone config: {e}") from None
 
 
 def config_from_dict(data: dict) -> DroneConfig:
@@ -282,8 +251,6 @@ def config_from_dict(data: dict) -> DroneConfig:
 def with_environment(cfg: DroneConfig, wind=None, gusts: float | None = None,
                      altitude: float | None = None) -> DroneConfig:
     """Copy of cfg with steady wind [e, n, u] (m/s), gust intensity (m/s) and/or ground altitude (m)."""
-    from dataclasses import replace
-
     env, w = cfg.environment, cfg.environment.wind
     if wind is not None:
         if len(wind) != 3:

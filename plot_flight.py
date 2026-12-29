@@ -18,7 +18,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--show", action="store_true", help="open an interactive window too")
     args = p.parse_args(argv)
     out = args.out or args.csv.with_suffix(".png")
-    plot_flight(args.csv, out, show=args.show)
+    try:
+        plot_flight(args.csv, out, show=args.show)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"error plotting {args.csv}: {e}")
+        return 2
     print(f"saved {out}")
     return 0
 

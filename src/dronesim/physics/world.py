@@ -26,8 +26,9 @@ class PhysicsWorld:
         self.time = 0.0
         self._sample_environment()
 
-    def reset(self, state: RigidBodyState | None = None, motor_omega=None) -> None:
-        self.drone.reset(state, motor_omega)
+    def reset(self, state: RigidBodyState | None = None) -> None:
+        self.drone.reset(state)
+        self.env.wind.reset()
         self.time = 0.0
         self._sample_environment()
 

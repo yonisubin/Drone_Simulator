@@ -173,3 +173,16 @@ def test_gust_statistics():
 def test_gusts_are_reproducible_by_seed():
     assert np.array_equal(gust_samples(3, n=100), gust_samples(3, n=100))
     assert not np.array_equal(gust_samples(3, n=100), gust_samples(4, n=100))
+
+
+def test_restarting_brings_back_the_same_gusts():
+    world = PhysicsWorld(config(gust=2.0, seed=3), RigidBodyState(position=np.array([0, 0, 50.0])))
+    runs = []
+    for _ in range(2):
+        world.reset(RigidBodyState(position=np.array([0, 0, 50.0])))
+        winds = []
+        for _ in range(200):
+            world.step([0.5] * 4)
+            winds.append(world.wind.copy())
+        runs.append(winds)
+    assert np.array_equal(runs[0], runs[1])

@@ -93,6 +93,7 @@ class FleetConfig:
         scripted = any(isinstance(d.role, Script) for d in self.drones)
         if self.min_distance is None and (scripted or not self.has_formation):
             object.__setattr__(self, "min_distance", DEFAULT_MIN_DISTANCE)
+        number(self.radio_range, "radio_range", 1.0)
         apart = MIN_SPACING
         if self.min_distance is not None:
             number(self.min_distance, "min_distance", 1.0, 20.0)
@@ -117,7 +118,6 @@ class FleetConfig:
             number(v, "environment wind", -20.0, 20.0)
         number(self.environment.get("gusts", 0.0), "environment gusts", 0.0, 10.0)
         number(self.environment.get("altitude", 0.0), "environment altitude", -500.0, 6000.0)
-        number(self.radio_range, "radio_range", 1.0)
         number(self.camera_fov, "camera_fov", 5.0, 150.0)
         if self.time_limit is not None:
             number(self.time_limit, "time_limit", 1.0)
@@ -231,7 +231,7 @@ def load_fleet(path: str | Path) -> FleetConfig:
     with open(path, encoding="utf-8") as f:
         try:
             data = yaml.safe_load(f)
-        except yaml.YAMLError as e:
+        except (yaml.YAMLError, ValueError) as e:   # ValueError: an impossible date such as 2026-13-45
             raise FleetConfigError(f"not valid YAML: {e}") from None
     return fleet_from_dict(data or {}, path.stem)
 

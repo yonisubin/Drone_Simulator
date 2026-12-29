@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 import yaml
 
+from dronesim.config import MOTOR_COUNT
 from dronesim.firmware.flight_controller import FlightController, Setpoint
 from dronesim.hal import SensorReadings
 from dronesim.math3d import tilt_angle, wrap_angle
@@ -29,6 +30,21 @@ from dronesim.math3d import tilt_angle, wrap_angle
 
 class MissionError(ValueError):
     pass
+
+
+def _number(value, what: str, low: float = -np.inf) -> float:
+    """value as a float, refusing what would send the drone off or never end (nan, zero speed, ...)."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        v = np.nan
+    if not low <= v < np.inf:
+        raise MissionError(f"{what} must be a number" + (f" of at least {low:g}" if low > -np.inf else "")
+                           + f", got {value!r}")
+    return v
+
+
+MIN_SPEED = MIN_RADIUS = 0.1    # m/s and m
 
 
 # --- steps ---------------------------------------------------------------------------------
@@ -86,7 +102,7 @@ class Takeoff(Step):
     kind = "takeoff"
 
     def __init__(self, altitude: float = 3.0, timeout: float = 20.0):
-        self.altitude, self.timeout = float(altitude), float(timeout)
+        self.altitude, self.timeout = _number(altitude, "altitude"), _number(timeout, "timeout", 0)
 
     def start(self, run):
         run.fc.setpoint = _hold_here(run)
@@ -104,7 +120,7 @@ class Hover(Step):
     kind = "hover"
 
     def __init__(self, duration: float = 3.0):
-        self.duration = float(duration)
+        self.duration = _number(duration, "duration", 0)
         self.timeout = self.duration + 1.0
 
     def start(self, run):
@@ -123,10 +139,11 @@ class Goto(Step):
     def __init__(self, position, speed: float | None = None, radius: float = 0.3,
                  heading: float | None = None, timeout: float = 60.0):
         self.position = np.asarray(position, dtype=float)
-        if self.position.shape != (3,):
+        if self.position.shape != (3,) or not np.isfinite(self.position).all():
             raise MissionError("goto position must be [x, y, z]")
-        self.speed, self.radius, self.timeout = speed, float(radius), float(timeout)
-        self.heading = None if heading is None else np.radians(heading)
+        self.speed = None if speed is None else _number(speed, "speed", MIN_SPEED)
+        self.radius, self.timeout = _number(radius, "radius", 0.01), _number(timeout, "timeout", 0)
+        self.heading = None if heading is None else np.radians(_number(heading, "heading"))
 
     def start(self, run):
         sp = _hold_here(run, self.heading)
@@ -145,7 +162,7 @@ class Yaw(Step):
     kind = "yaw"
 
     def __init__(self, heading: float, timeout: float = 15.0):
-        self.heading, self.timeout = np.radians(heading), float(timeout)
+        self.heading, self.timeout = np.radians(_number(heading, "heading")), _number(timeout, "timeout", 0)
 
     def start(self, run):
         run.fc.setpoint = _hold_here(run, self.heading)
@@ -167,15 +184,16 @@ class Circle(Step):
     def __init__(self, center, radius: float, laps: float = 1.0, speed: float = 2.0,
                  direction: str = "ccw", face_center: bool = False, timeout: float | None = None):
         c = np.asarray(center, dtype=float)
-        if c.shape not in ((2,), (3,)):
+        if c.shape not in ((2,), (3,)) or not np.isfinite(c).all():
             raise MissionError("circle center must be [x, y] or [x, y, z]")
         if direction not in ("ccw", "cw"):
             raise MissionError("circle direction must be 'ccw' or 'cw'")
-        self.center, self.radius, self.laps, self.speed = c, float(radius), float(laps), float(speed)
+        self.center, self.radius = c, _number(radius, "radius", MIN_RADIUS)
+        self.laps, self.speed = _number(laps, "laps", 0), _number(speed, "speed", MIN_SPEED)
         self.sign = 1.0 if direction == "ccw" else -1.0
         self.face_center = bool(face_center)
         circumference = 2 * np.pi * self.radius * self.laps
-        self.timeout = float(timeout) if timeout else circumference / self.speed * 2.0 + 30.0
+        self.timeout = _number(timeout, "timeout", 0) if timeout else circumference / self.speed * 2.0 + 30.0
 
     def start(self, run):
         est = run.fc.estimate
@@ -229,7 +247,8 @@ class Flip(Step):
         if axis not in ("roll", "pitch"):
             raise MissionError("flip axis must be 'roll' or 'pitch'")
         self.axis_index = 0 if axis == "roll" else 1
-        self.axis, self.direction, self.timeout = axis, 1 if direction >= 0 else -1, float(timeout)
+        self.axis, self.timeout = axis, _number(timeout, "timeout", 0)
+        self.direction = 1 if _number(direction, "direction") >= 0 else -1
 
     def start(self, run):
         est = run.fc.estimate
@@ -274,12 +293,12 @@ class Motors(Step):
 
     def __init__(self, cmd, duration: float):
         self.cmd = np.clip(np.asarray(cmd, dtype=float), 0.0, 1.0)
-        self.duration = float(duration)
+        if self.cmd.shape != (MOTOR_COUNT,) or not np.isfinite(self.cmd).all():
+            raise MissionError(f"motors cmd needs {MOTOR_COUNT} values")
+        self.duration = _number(duration, "duration", 0)
         self.timeout = self.duration + 1.0
 
     def start(self, run):
-        if self.cmd.shape != (run.fc.af.motor_count,):
-            raise MissionError(f"motors cmd needs {run.fc.af.motor_count} values")
         self.raw_command = self.cmd
 
     def update(self, run, dt):
@@ -297,7 +316,7 @@ class Land(Step):
     kind = "land"
 
     def __init__(self, speed: float = 0.7, timeout: float = 60.0):
-        self.speed, self.timeout = float(speed), float(timeout)
+        self.speed, self.timeout = _number(speed, "speed", MIN_SPEED), _number(timeout, "timeout", 0)
 
     def start(self, run):
         sp = _hold_here(run)
@@ -335,9 +354,7 @@ def make_step(kind: str, params: dict | None, index: int = 0) -> Step:
         raise MissionError(f"step {index + 1}: unknown step '{kind}' (known: {', '.join(sorted(STEP_TYPES))})")
     try:
         return STEP_TYPES[kind](**(params or {}))
-    except TypeError as e:
-        raise MissionError(f"step {index + 1} ({kind}): {e}") from None
-    except MissionError as e:
+    except (TypeError, ValueError) as e:
         raise MissionError(f"step {index + 1} ({kind}): {e}") from None
 
 
@@ -345,13 +362,27 @@ ENV_KEYS = {"wind", "gusts", "altitude"}
 
 
 def _check_environment(env: dict) -> dict:
+    if not isinstance(env, dict):
+        raise MissionError("environment must be 'key: value' pairs")
     unknown = set(env) - ENV_KEYS
     if unknown:
         raise MissionError(f"unknown environment keys {sorted(unknown)} (known: {sorted(ENV_KEYS)})")
+    if "wind" in env:
+        wind = env["wind"]
+        if not isinstance(wind, (list, tuple)) or len(wind) != 3:
+            raise MissionError("environment wind must be [east, north, up] in m/s")
+        for v in wind:
+            _number(v, "environment wind")
+    if "gusts" in env:
+        _number(env["gusts"], "environment gusts", 0)
+    if "altitude" in env:
+        _number(env["altitude"], "environment altitude")
     return env
 
 
 def mission_from_dict(data: dict, default_name: str = "mission") -> Mission:
+    if not isinstance(data, dict) or not isinstance(data.get("steps") or [], list):
+        raise MissionError("a mission file needs a 'steps' list")
     steps = []
     for i, entry in enumerate(data.get("steps") or []):
         if isinstance(entry, str):
@@ -384,7 +415,7 @@ class MissionBuilder:
         def add(*args, **kwargs):
             try:
                 self.steps.append(STEP_TYPES[kind](*args, **kwargs))
-            except TypeError as e:
+            except (TypeError, ValueError) as e:
                 raise MissionError(f"{kind}: {e}") from None
             return self
         return add
@@ -394,7 +425,11 @@ def load_mission(path: str | Path) -> Mission:
     path = Path(path)
     if path.suffix in (".yaml", ".yml"):
         with open(path, encoding="utf-8") as f:
-            return mission_from_dict(yaml.safe_load(f) or {}, path.stem)
+            try:
+                data = yaml.safe_load(f)
+            except (yaml.YAMLError, ValueError) as e:   # ValueError: an impossible date such as 2026-13-45
+                raise MissionError(f"not valid YAML: {e}") from None
+        return mission_from_dict(data or {}, path.stem)
     if path.suffix == ".py":
         spec = importlib.util.spec_from_file_location(f"mission_{path.stem}", path)
         module = importlib.util.module_from_spec(spec)

@@ -10,7 +10,6 @@ from dronesim.sim import Simulation
 
 BAR_WIDTH = 0.025
 BAR_HEIGHT = 0.18
-MOTOR_LABELS = ["M1", "M2", "M3", "M4"]
 
 
 class MotorBars(Entity):

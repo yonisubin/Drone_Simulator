@@ -36,7 +36,6 @@ class AirframeParams:
 class FirmwareParams:
     airframe: AirframeParams
     fw: FirmwareConfig
-    loop_hz: float
 
 
 def firmware_params(cfg: DroneConfig) -> FirmwareParams:
@@ -51,4 +50,4 @@ def firmware_params(cfg: DroneConfig) -> FirmwareParams:
         max_thrust_per_motor=m.k_thrust * m.omega_max**2,
         torque_per_thrust=m.k_torque / m.k_thrust,
     )
-    return FirmwareParams(airframe=airframe, fw=cfg.firmware, loop_hz=cfg.sim.firmware_hz)
+    return FirmwareParams(airframe=airframe, fw=cfg.firmware)

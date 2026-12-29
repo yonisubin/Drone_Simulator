@@ -48,14 +48,19 @@ def isa_density(altitude: float, temperature_offset: float = 0.0) -> float:
 class Wind:
     """Wind velocity field (world frame) as a function of height above ground and time."""
 
-    def __init__(self, cfg, rng: np.random.Generator) -> None:
+    def __init__(self, cfg, seed: int) -> None:
         self.steady = np.array(cfg.steady, dtype=float)
         self.gust_intensity = cfg.gust_intensity
         self.gust_vertical_ratio = cfg.gust_vertical_ratio
         self.gust_timescale = cfg.gust_timescale
         self.shear_exponent = cfg.shear_exponent
         self.reference_height = cfg.reference_height
-        self.rng = rng
+        self.seed = seed
+        self.reset()
+
+    def reset(self) -> None:
+        """Start the gusts over, so a restarted flight meets the same air. Keeps live-tuned settings."""
+        self.rng = np.random.default_rng(self.seed)
         self.gust = np.zeros(3)
 
     def update(self, dt: float) -> None:
@@ -82,8 +87,7 @@ class Environment:
         self.sea_level_gravity = gravity
         self.ground_altitude = cfg.ground_altitude
         self.temperature_offset = cfg.temperature_offset
-        rng = np.random.default_rng(cfg.wind.seed if seed is None else seed)
-        self.wind = Wind(cfg.wind, rng)
+        self.wind = Wind(cfg.wind, cfg.wind.seed if seed is None else seed)
 
     def altitude(self, height_above_ground: float) -> float:
         return self.ground_altitude + height_above_ground

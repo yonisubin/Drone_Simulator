@@ -94,7 +94,7 @@ def from_text(text: str, like: str = "scalar") -> Any:
         text = "{" + text + "}"
     try:
         return yaml.safe_load(text)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError):    # ValueError: an impossible date such as 2026-13-45
         return text
 
 
@@ -112,6 +112,7 @@ class SetupForm:
         self._confirm_save: Path | None = None
         self._role_memory: dict[tuple[int, str], dict] = {}  # parameters of roles switched away from
         self._removed: list[dict] = []          # drones taken out by lowering the count, last one on top
+        self._layout: tuple | None = None       # (what it was computed from, slots for the map)
         self._refresh_files()
         if file in self.files:
             self.file = file
@@ -447,7 +448,11 @@ class SetupForm:
         """World-metre geometry for the preview, or None while the fleet is invalid."""
         if self.fleet is None:
             return None
-        layout = fleet_layout(self.fleet)
+        # Slot assignment takes a second for 400 drones, so only when something it depends on has changed.
+        depends = (self.fleet.formation, self.fleet.deploy_at, tuple(d.pad for d in self.fleet.drones))
+        if self._layout is None or self._layout[0] != depends:
+            self._layout = depends, fleet_layout(self.fleet)
+        layout = self._layout[1]
         return {
             "names": [d.name for d in self.fleet.drones],
             "pads": self.fleet.pads,

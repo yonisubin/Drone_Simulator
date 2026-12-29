@@ -2,8 +2,10 @@
 
 import pytest
 
+from dronesim.control import fleet_setup
 from dronesim.control.fleet_setup import SetupForm, from_text, to_text
 from dronesim.fleet.config import fleet_from_dict, load_fleet, save_fleet
+from dronesim.fleet.coordinator import fleet_layout
 from dronesim.fleet.roles import ROLES
 
 
@@ -180,3 +182,24 @@ def test_choosing_no_formation_shows_the_distance_to_keep(form):
         form.click("formation.type", +1)
         assert form.fleet is not None, form.error
     assert float(form.row("min_distance").get()) == form.fleet.min_distance
+
+
+@pytest.mark.parametrize("key", ["formation.altitude", "min_distance", "deploy_at", "wind", "markers"])
+@pytest.mark.parametrize("text", ["99999999999999999999999", "2026-13-45", "1e999", "[[", "a: b: c"])
+def test_no_typed_text_crashes_the_form(form, key, text):
+    type_into(form, key, text)
+    form.map_data()
+    assert form.fleet is None and form.error
+
+
+def test_moving_around_the_form_does_not_assign_the_slots_again(form, monkeypatch):
+    calls = []
+    monkeypatch.setattr(fleet_setup, "fleet_layout", lambda f: calls.append(f) or fleet_layout(f))
+    for key in ("tab", "tab", "tab"):
+        form.on_key(key)
+        form.map_data()
+    type_into(form, "gusts", "1")
+    form.map_data()
+    assert len(calls) == 1
+    type_into(form, "formation.spacing", "6")
+    assert form.map_data()["slots"] == pytest.approx(fleet_layout(form.fleet).deploy + fleet_layout(form.fleet).offsets)

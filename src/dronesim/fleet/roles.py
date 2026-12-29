@@ -29,8 +29,8 @@ class FleetConfigError(ValueError):
 
 
 def number(value, what: str, low: float = -np.inf, high: float = np.inf) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value):
-        raise FleetConfigError(f"{what} must be a number, got {value!r}")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) < 1e12:
+        raise FleetConfigError(f"{what} must be a sensible number, got {value!r}")
     if not low <= value <= high:
         raise FleetConfigError(f"{what} must be between {low:g} and {high:g}, got {value:g}")
     return float(value)

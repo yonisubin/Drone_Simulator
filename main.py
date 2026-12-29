@@ -81,6 +81,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--log only applies to --mode fleet")
     if args.log and not args.log.parent.is_dir():
         p.error(f"--log: folder {args.log.parent} does not exist")
+    if args.telemetry and not args.telemetry.parent.is_dir():   # found out now, not after the flight
+        p.error(f"--telemetry: folder {args.telemetry.parent} does not exist")
     if args.screenshot and args.auto_exit is None:
         p.error("--screenshot requires --auto-exit")
     if args.headless and args.keys:
@@ -94,7 +96,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def apply_overrides(cfg: DroneConfig, args: argparse.Namespace) -> DroneConfig:
     cfg = with_environment(cfg, wind=args.wind, gusts=args.gusts, altitude=args.altitude)
-    if getattr(args, "battery", False):
+    if args.battery:
         cfg = replace(cfg, battery=replace(cfg.battery, enabled=True))
     return cfg
 
@@ -123,7 +125,12 @@ def manual_simulation(cfg: DroneConfig, flight_mode: str = "raw") -> tuple[Simul
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    cfg = apply_overrides(load_config(args.config), args)
+    try:
+        base = load_config(args.config)
+    except (ValueError, OSError) as e:
+        print(f"error loading config {args.config}: {e}")
+        return 2
+    cfg = apply_overrides(base, args)
     viewer_opts = dict(auto_exit=args.auto_exit, screenshot=args.screenshot, key_script=args.keys)
 
     if args.mode == "demo":
@@ -161,12 +168,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.mode == "fleet":
-        return run_fleet(args)
+        return run_fleet(args, base)
 
-    return run_mission(args)
+    return run_mission(args, base)
 
 
-def run_fleet(args: argparse.Namespace) -> int:
+def run_fleet(args: argparse.Namespace, base: DroneConfig) -> int:
     from dronesim.control.fleet_setup import default_fleet
     from dronesim.fleet.config import fleet_from_dict, load_fleet
     from dronesim.fleet.coordinator import build_fleet
@@ -181,8 +188,7 @@ def run_fleet(args: argparse.Namespace) -> int:
     # Precedence: config file < fleet file's environment block < command-line flags.
     # build_fleet applies the last two; only the battery switch goes into cfg here.
     overrides = dict(wind=args.wind, gusts=args.gusts, altitude=args.altitude)
-    cfg = apply_overrides(load_config(args.config),
-                          argparse.Namespace(wind=None, gusts=None, altitude=None, battery=args.battery))
+    cfg = apply_overrides(base, argparse.Namespace(wind=None, gusts=None, altitude=None, battery=args.battery))
 
     if not args.headless:
         from dronesim.viz.fleet_app import run_fleet_viewer
@@ -216,12 +222,16 @@ def run_fleet(args: argparse.Namespace) -> int:
     print()
     print("\n".join(run.summary()))
     outcome = run.result().outcome
-    if want_csvs:
-        paths = write_fleet_csvs(recorders, coordinator, args.telemetry or Path(f"telemetry_{args.fleet.stem}.csv"))
-        print(f"telemetry: {', '.join(str(p) for p in paths)}")
+    # The motor log goes first: everything else can be computed again from it.
     log_path = args.log or default_log_path(args.fleet.stem)
     motor_path = motor_recorder.log(outcome).save(motor_log_path(log_path))
     print(f"motor log: {motor_path}")
+    if want_csvs:
+        try:
+            paths = write_fleet_csvs(recorders, coordinator, args.telemetry or Path(f"telemetry_{args.fleet.stem}.csv"))
+            print(f"telemetry: {', '.join(str(p) for p in paths)}")
+        except OSError as e:    # such as a CSV that is open in a spreadsheet
+            print(f"could not save the telemetry: {e}")
     print("\nstage 2, positions from the motor log")
     if motors_to_positions.main([str(motor_path), "--out", str(log_path)]) != 0:
         return 2
@@ -234,7 +244,7 @@ def mission_simulation(cfg: DroneConfig, mission) -> tuple[Simulation, MissionRu
     return Simulation(cfg, runner, RigidBodyState()), runner
 
 
-def run_mission(args: argparse.Namespace) -> int:
+def run_mission(args: argparse.Namespace, base: DroneConfig) -> int:
     from dronesim.headless import fly_mission_headless
     from dronesim.telemetry import TelemetryRecorder
 
@@ -244,7 +254,7 @@ def run_mission(args: argparse.Namespace) -> int:
         print(f"error loading mission {args.mission}: {e}")
         return 2
     # Precedence: config file < mission's environment block < command-line flags.
-    cfg = with_environment(load_config(args.config), **mission.environment)
+    cfg = with_environment(base, **mission.environment)
     cfg = apply_overrides(cfg, args)
     sim, runner = mission_simulation(cfg, mission)
 
