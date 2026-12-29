@@ -68,6 +68,19 @@ class TelemetryRecorder:
         return path
 
 
+def fleet_recorders(sim, coordinator) -> list[TelemetryRecorder]:
+    """One recorder per drone of a FleetSimulation, labelled with the drone's current phase."""
+    return [TelemetryRecorder(s, runner.fc, lambda i=i: coordinator.phases[i])
+            for i, (s, runner) in enumerate(zip(sim.sims, coordinator.runners))]
+
+
+def write_fleet_csvs(recorders: list[TelemetryRecorder], coordinator, path: str | Path) -> list[Path]:
+    """`flight.csv` becomes `flight_<drone>.csv` for each drone."""
+    path = Path(path)
+    return [r.write_csv(path.with_name(f"{path.stem}_{d.name}{path.suffix or '.csv'}"))
+            for r, d in zip(recorders, coordinator.fleet.drones)]
+
+
 def load_telemetry(path: str | Path) -> dict[str, np.ndarray]:
     """Read a telemetry CSV into column arrays (numeric columns as float, blanks as NaN)."""
     with open(path, newline="", encoding="utf-8") as f:

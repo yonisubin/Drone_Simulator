@@ -1,0 +1,12 @@
+# Four drones fly out in a wedge, split up to work, then regroup, fly home and land.
+# Coordinates: world metres, x = east, y = north. Headings: degrees, 0 = east, 90 = north.
+name: survey_demo
+environment: {wind: [2, 0, 0], gusts: 0.5}
+formation: {type: wedge, spacing: 4, altitude: 10, heading: 90, speed: 3}
+deploy_at: [0, 40]                 # the formation flies here, then splits into roles
+markers: {hiker: [22, 72]}         # stationary things the search role can find
+drones:
+  - {name: A1, pad: [0, 0], role: {survey: {area: [[-30, 45], [0, 65]], lane: 8}}}
+  - {name: A2, pad: [3, 0], role: {search: {center: [15, 60], radius: 16, lane: 8, expected: 1}}}
+  - {name: A3, pad: [0, 3], role: {patrol: {perimeter: [[-35, 40], [35, 40], [35, 80], [-35, 80]], laps: 1}}}
+  - {name: A4, pad: [3, 3], role: {relay: {position: [0, 25]}}}

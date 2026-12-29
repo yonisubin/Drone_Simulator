@@ -30,21 +30,26 @@ def vec3(text: str) -> tuple[float, float, float]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="3D quadcopter simulator")
-    p.add_argument("--mode", choices=["demo", "manual", "mission", "replay"], default="demo",
+    p.add_argument("--mode", choices=["demo", "manual", "mission", "replay", "fleet"], default="demo",
                    help="demo: free fall then hover (open loop); manual: keyboard control; "
-                        "mission: run a scripted maneuver; replay: play back a telemetry CSV")
+                        "mission: run a scripted maneuver; replay: play back a telemetry CSV; "
+                        "fleet: several drones flown by one coordinator")
     p.add_argument("--mission", type=Path,
                    help="mission file, .yaml or .py (required for --mode mission)")
+    p.add_argument("--fleet", type=Path, metavar="YAML",
+                   help="fleet file for --mode fleet (without it, the setup screen opens)")
+    p.add_argument("--setup", action="store_true", help="open the setup screen with --fleet loaded")
     p.add_argument("--replay", type=Path, metavar="CSV", help="telemetry CSV to play back (--mode replay)")
     p.add_argument("--telemetry", type=Path,
                    help="record a flight-data CSV (written when the window closes; headless "
-                        "missions default to telemetry_<mission>.csv)")
+                        "missions default to telemetry_<mission>.csv). Fleets write one file per "
+                        "drone, with its name added")
     p.add_argument("--battery", action="store_true", help="enable the battery model (voltage sag)")
     p.add_argument("--flight-mode", choices=[m.lower() for m in MODES], default="raw",
                    help="starting flight mode for --mode manual (press M to cycle in flight)")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="drone config YAML")
     p.add_argument("--headless", action="store_true",
-                   help="run without graphics, faster than real time (missions only)")
+                   help="run without graphics, faster than real time (missions and fleets)")
     env = p.add_argument_group("environment overrides")
     env.add_argument("--wind", type=vec3, metavar="E,N,U", help="steady wind in m/s (world ENU)")
     env.add_argument("--gusts", type=float, metavar="SIGMA", help="gust intensity, m/s std dev")
@@ -58,8 +63,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = p.parse_args(argv)
     if args.mode == "mission" and args.mission is None:
         p.error("--mode mission requires --mission")
-    if args.headless and args.mode != "mission":
-        p.error("--headless only applies to --mode mission")
+    if args.headless and args.mode not in ("mission", "fleet"):
+        p.error("--headless only applies to --mode mission or fleet")
+    if args.headless and args.mode == "fleet" and (args.fleet is None or args.setup):
+        p.error("a headless fleet needs --fleet FILE and no --setup")
+    if (args.fleet or args.setup) and args.mode != "fleet":
+        p.error("--fleet and --setup only apply to --mode fleet")
     if args.screenshot and args.auto_exit is None:
         p.error("--screenshot requires --auto-exit")
     if args.headless and args.keys:
@@ -128,7 +137,50 @@ def main(argv: list[str] | None = None) -> int:
         run_viewer(sim, ReplayPilotUI(sim), tuning=False, **viewer_opts)
         return 0
 
+    if args.mode == "fleet":
+        return run_fleet(args)
+
     return run_mission(args)
+
+
+def run_fleet(args: argparse.Namespace) -> int:
+    from dronesim.fleet.config import load_fleet
+    from dronesim.fleet.coordinator import build_fleet
+    from dronesim.fleet.roles import FleetConfigError
+
+    try:
+        fleet = load_fleet(args.fleet) if args.fleet else None
+    except (FleetConfigError, OSError) as e:
+        print(f"error loading fleet {args.fleet}: {e}")
+        return 2
+
+    # Precedence: config file < fleet file's environment block < command-line flags.
+    cfg = apply_overrides(load_config(args.config), args)
+    overrides = dict(wind=args.wind, gusts=args.gusts, altitude=args.altitude)
+
+    if not args.headless:
+        from dronesim.viz.fleet_app import run_fleet_viewer
+        run_fleet_viewer(fleet, lambda f: build_fleet(f, cfg, **overrides), setup=args.setup or fleet is None,
+                         fleet_path=args.fleet, telemetry_path=args.telemetry, auto_exit=args.auto_exit,
+                         screenshot=args.screenshot, key_script=args.keys)
+        return 0
+
+    from dronesim.headless import fly_fleet_headless
+    from dronesim.telemetry import fleet_recorders, write_fleet_csvs
+
+    sim, coordinator = build_fleet(fleet, cfg, **overrides)
+    recorders = fleet_recorders(sim, coordinator)
+    print(f"fleet '{fleet.name}': {len(fleet.drones)} drones, {fleet.formation.type} formation")
+    result = fly_fleet_headless(sim, coordinator, recorders, progress=print)
+    print()
+    for line in coordinator.summary():
+        print(line)
+    print(f"{result.outcome.upper()} after {result.sim_time:.1f} s sim ({result.wall_time:.1f} s wall, "
+          f"{result.sim_time / max(result.wall_time, 1e-9):.1f}x real time); "
+          f"closest approach {sim.min_separation:.2f} m")
+    paths = write_fleet_csvs(recorders, coordinator, args.telemetry or Path(f"telemetry_{args.fleet.stem}.csv"))
+    print(f"telemetry: {', '.join(str(p) for p in paths)}")
+    return 0 if result.outcome == "complete" else 1
 
 
 def mission_simulation(cfg: DroneConfig, mission) -> tuple[Simulation, MissionRunner]:

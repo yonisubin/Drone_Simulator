@@ -9,11 +9,13 @@ than one airframe width lose their rotors and fall. Rotor wash on other drones i
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
 
 from dronesim.config import DroneConfig
+from dronesim.physics.payload import link_matrix, visible_markers
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.sim import CommandSource, FixedStepLoop, Simulation
 
@@ -21,24 +23,35 @@ COLLISION_CHECK_INTERVAL = 0.01  # s of sim time
 OBSERVE_INTERVAL = 0.2           # s of sim time between listener.observe() calls
 
 
+@dataclass
+class FleetObservation:
+    """What the payloads report: per drone the markers in view, and who is in radio range of whom."""
+
+    t: float
+    seen: list[list[str]]
+    links: np.ndarray
+
+
 class FleetListener(Protocol):
     """Gets fleet-level events; the coordinator implements this."""
 
     def reset(self) -> None: ...
     def drone_lost(self, index: int, t: float, reason: str) -> None: ...
-    def observe(self, fleet: FleetSimulation) -> None: ...
+    def observe(self, obs: FleetObservation) -> None: ...
 
 
 class FleetSimulation(FixedStepLoop):
     def __init__(self, cfg: DroneConfig, sources: list[CommandSource], pads,
-                 listener: FleetListener | None = None) -> None:
-        """pads: one (x, y) start position per source, world ENU, m."""
+                 listener: FleetListener | None = None, markers=(), camera_fov: float = 60.0,
+                 radio_range: float = 60.0) -> None:
+        """pads: one (x, y) start position per source, world ENU, m. markers: (name, (x, y)) pairs."""
         super().__init__()
         if len(sources) != len(pads) or not sources:
             raise ValueError("need one pad per command source, and at least one drone")
         self.cfg = cfg
         self.dt = cfg.sim.dt
         self.listener = listener
+        self.markers, self.camera_fov, self.radio_range = tuple(markers), camera_fov, radio_range
         self.collision_distance = 2.0 * (cfg.frame.arm_length + cfg.aero.rotor_radius)
         self.sims = [
             Simulation(cfg, source, RigidBodyState(position=np.array([pad[0], pad[1], 0.0])),
@@ -91,7 +104,12 @@ class FleetSimulation(FixedStepLoop):
         if self.steps % self._collision_every == 0:
             self._check_losses()
         if self.listener is not None and self.steps % self._observe_every == 0:
-            self.listener.observe(self)
+            self.listener.observe(self._observation())
+
+    def _observation(self) -> FleetObservation:
+        positions = self.positions
+        return FleetObservation(self.time, [visible_markers(p, self.camera_fov, self.markers) for p in positions],
+                                link_matrix(positions, self.radio_range))
 
     def _check_losses(self) -> None:
         for i, sim in enumerate(self.sims):

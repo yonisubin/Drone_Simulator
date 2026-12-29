@@ -1,0 +1,14 @@
+# The largest fleet: eight drones in a box, half of them surveying neighbouring strips.
+name: box_of_eight
+formation: {type: box, spacing: 4, altitude: 10, heading: 90, speed: 3}
+deploy_at: [0, 40]
+radio_range: 80
+drones:
+  - {name: B1, pad: [0, 0],  role: {survey: {area: [[-40, 50], [-20, 70]]}}}
+  - {name: B2, pad: [3, 0],  role: {survey: {area: [[-20, 50], [0, 70]]}}}
+  - {name: B3, pad: [6, 0],  role: {survey: {area: [[0, 50], [20, 70]]}}}
+  - {name: B4, pad: [9, 0],  role: {survey: {area: [[20, 50], [40, 70]]}}}
+  - {name: B5, pad: [0, 3],  role: {patrol: {perimeter: [[-45, 45], [45, 45], [45, 75], [-45, 75]]}}}
+  - {name: B6, pad: [3, 3],  role: {relay: {position: [0, 30]}}}
+  - {name: B7, pad: [6, 3]}          # no role: holds its slot while the others work
+  - {name: B8, pad: [9, 3]}
