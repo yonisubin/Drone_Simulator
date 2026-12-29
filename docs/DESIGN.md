@@ -613,7 +613,7 @@ Two parts of the plan depend on fleet size. Every drone has its own layer, so th
 
 ## 7. How correctness is established
 
-There are 293 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
+There are 294 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
 
 Every physics or firmware feature got such a test when it was written. Many of the design decisions above were *discovered* by a test failing, then traced to a real cause:
 

@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 The project is built in stages, following the plan in `docs/PLAN.md`.
 - All stages 0–8 are done. Stage 8 added: telemetry plots, telemetry recording from the viewer, the F1 live-tuning panel, replay, motor-failure injection, ground effect, and an optional battery model.
 - Deliberately not done: gamepad input (untestable here) and a C export of the firmware.
-- `README.md` is the user-facing guide to running the sim and its controls. Keep it in sync when adding keys or modes.
+- `docs/USAGE.md` is the user-facing guide to every mode, key, option and file format. Keep it in sync when adding any of them; a test checks that it names every command-line option. `README.md` only introduces the project and links there.
 - `docs/report/` holds the LaTeX project report; the built copy is `docs/Drone_Sim_Report.pdf`.
   - Every figure and every measured number in it comes from `docs/report/figures/make_figures.py`, which writes the PDFs plus `results.tex`: `\Res...` macros used in the prose. Never type a measured number into the `.tex` by hand.
   - Regenerate one figure with `python docs/report/figures/make_figures.py circle`, or only the macros with `... none`. Then run `cd docs/report && latexmk -pdf main.tex`, using MiKTeX with biber.
