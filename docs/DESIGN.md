@@ -644,5 +644,5 @@ Visual correctness, which no unit test can check, was verified by running the vi
 - **Sensors:** GPS noise is white rather than slowly wandering. There is no sensor latency, no magnetic interference, and no vibration coupling into the IMU.
 - **The FC can't fly on three motors.** That needs a dedicated failure mode that gives up yaw control.
 - **The battery** has a linear voltage curve and no temperature effects. Battery voltage isn't one of the sensor readings, so the FC can't compensate for sag directly.
-- **Python performance:** the full stack costs about 0.15 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control) and 0.6 s for eight (500/250 Hz), measured in a Linux container. That's comfortable for real time, but nowhere near a compiled simulator.
+- **Python performance:** the full stack costs about 0.17 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control) and 0.7 s for eight (500/250 Hz), measured in a Linux container. That's comfortable for real time, but nowhere near a compiled simulator.
 - **Python missions are fixed lists**, built before takeoff; they can't make decisions mid-flight.

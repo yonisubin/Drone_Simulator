@@ -88,8 +88,8 @@ which the prop-strike rule stops all rotors. \Cref{fig:shot-raw} shows such a tu
 \begin{figure}[ht]
 \centering
 \includegraphics[width=0.85\linewidth]{shot_raw}
-\caption[Raw mode in the viewer]{Raw mode: motor 1 commanded at 73.1\,\% instead of 70.7\,\%. The
-vehicle has rolled past \(-120^\circ\) and is about to strike the ground. The display shows each
+\caption[Raw mode in the viewer]{Raw mode: motor 1 commanded at 71.5\,\% instead of 70.8\,\%. The
+vehicle has rolled past \(-120^\circ\) and is falling. The display shows each
 motor's command and speed.}
 \label{fig:shot-raw}
 \end{figure}
@@ -214,8 +214,8 @@ dashed: flight-controller estimate; dotted: setpoint. Vertical lines mark step b
   \centering
   \includegraphics[width=\linewidth]{shot_circle}\\[3pt]
   \includegraphics[width=\linewidth]{shot_replay_flip}
-  \caption[Missions in the viewer]{Top: the demonstration mission on its circle, banked
-  \(9^\circ\) inward. Bottom: the flip, replayed from telemetry, at \(-146^\circ\) of roll with the
+  \caption[Missions in the viewer]{Both replayed from telemetry. Top: the demonstration mission on its circle, banked
+  \(7^\circ\) inward. Bottom: the flip at \(-149^\circ\) of roll with the
   rotors throttled down.}
   \label{fig:shots-mission}
 \end{minipage}
@@ -268,14 +268,14 @@ Beyond this demonstration, the tests verify that
 drones hold their slots within \(1\unit{m}\) in a \(4\unit{m/s}\) wind with gusts, that losing a
 drone does not stall the others, and that two drones steered into each other both fall. The
 largest live fleet, eight drones in a box, also completes its mission (\cref{fig:shot-fleet}).
-% TODO: result of the 50-drone flight
+Beyond the live limit, one flight of 50 drones was computed in advance and played back
+(\cref{fig:shot-crowd}). All 50 flew their patrols and landed, and no two came closer than \(3.5\unit{m}\).
 
 \begin{figure}[ht]
 \centering
 \includegraphics[width=0.92\linewidth]{shot_fleet}
 \caption[Eight drones in formation]{Eight drones flying in a box towards their work areas. The panel at the top right
-shows the achieved speed, here lowered by rendering this picture at double resolution without a graphics
-card.}
+shows what each drone is doing.}
 \label{fig:shot-fleet}
 \end{figure}
 
@@ -311,7 +311,7 @@ with the rate integrator limited to 20 (original) and 40\,rad/s\(^2\) (final).}
 \includegraphics[width=0.85\linewidth]{shot_tuning}
 \caption[Live tuning and fault injection]{Live tuning in the viewer: 4\,m/s of wind and motor 2 at
 80\,\% health, set from the tuning panel (right). The POSITION-mode controller holds the vehicle in
-place, leaning into the wind; the battery readout shows 16.5\,V at 9.7\,A.}
+place, leaning into the wind; the battery readout shows 16.5\,V at 9.6\,A.}
 \label{fig:shot-tuning}
 \end{figure}
 
@@ -383,4 +383,4 @@ Fifty drones are far slower than real time, so such a fleet is computed first an
 Before that change, one drone was measured on the development laptop at about \(0.4\unit{s}\) of wall time
 per simulated second; the laptop has not been measured again since. The test suite as it stood before
 the fleet extension took about four and a half minutes there, and about one minute without the closed-loop flights.
-The viewer runs in real time after about a second of start-up lag.
+The viewer runs in real time after a few seconds of start-up, during which the landscape is generated.

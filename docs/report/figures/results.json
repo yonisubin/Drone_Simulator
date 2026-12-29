@@ -53,8 +53,11 @@
   "fleet_relay_link": 95.23809523809523,
   "fleet_landing_error_max": 0.3069424241169364,
   "fleet_transit_time": 15.84799999999411,
-  "cost_one_drone": 0.14674416884999744,
-  "cost_eight_drones": 0.6217073916999993,
-  "speed_one_drone": 6.814580830276156,
-  "speed_eight_drones": 1.608473718264143
+  "cost_one_drone": 0.17010349654999574,
+  "cost_eight_drones": 0.7279951527999856,
+  "speed_one_drone": 5.878773924591764,
+  "speed_eight_drones": 1.3736355196237782,
+  "cost_fifty_drones": 4.654394033399967,
+  "speed_fifty_drones": 0.21485073949992037,
+  "fifty_drones_wait": 23.271970166999836
 }

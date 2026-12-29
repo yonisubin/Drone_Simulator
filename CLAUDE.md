@@ -62,7 +62,7 @@ Recording rates:
 To check visuals without a human, run with `--auto-exit SECONDS --screenshot .scratch/x.png` and then open the PNG.
 - Add `--keys "1:x 4.5:+space 6.5:-space"` to script key input: `T:KEY` taps, `T:+KEY` holds, `T:-KEY` releases.
 - Keys with a space in their name take an underscore: `5:right_arrow`, `6:scroll_up`.
-- Times are wall-clock seconds. Expect about 1 s of startup lag.
+- Times are wall-clock seconds. Expect a few seconds of startup lag while the landscape is generated.
 - Stabilized modes wait about 2.5 s of sim time for GPS home before they will take off.
 - `.scratch/` is gitignored. Put throwaway debug scripts there too.
 
