@@ -82,7 +82,8 @@ class KeyScript:
     """Scripted key input for unattended runs, e.g. "0.5:x 1:+space 1.5:-space 2:h".
 
     Each token is TIME:KEY (tap), TIME:+KEY (start holding) or TIME:-KEY (release), with TIME
-    in seconds of real (wall-clock) time since start.
+    in seconds of real (wall-clock) time since start. Keys with a space in their name are written
+    with an underscore, e.g. "right_arrow".
     """
 
     def __init__(self, spec: str) -> None:
@@ -92,6 +93,8 @@ class KeyScript:
             action = "tap"
             if key[0] in "+-" and len(key) > 1:
                 action, key = ("hold" if key[0] == "+" else "release"), key[1:]
+            if len(key) > 1:
+                key = key.replace("_", " ")
             self.events.append((float(t), action, key))
         self.events.sort(key=lambda e: e[0])
         self.held: set[str] = set()

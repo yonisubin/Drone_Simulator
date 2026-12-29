@@ -1,5 +1,6 @@
 """Fleet files, formations, roles, and whole fleets flown closed loop."""
 
+from itertools import permutations
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,24 @@ def test_slot_assignment_minimises_travel():
     assert assign_slots([[19, 1], [1, 1], [9, 1]], slots).tolist() == [2, 0, 1]
 
 
+def test_slot_assignment_matches_trying_every_option():
+    rng = np.random.default_rng(0)
+    for n in (1, 2, 4, 6, 6, 6, 7):
+        starts, slots = rng.uniform(0, 50, (2, n, 2))
+        cost = np.linalg.norm(starts[:, None] - slots[None], axis=2)
+        best = min(cost[range(n), p].sum() for p in permutations(range(n)))
+        found = assign_slots(starts, slots)
+        assert sorted(found) == list(range(n)) and cost[range(n), found].sum() == pytest.approx(best)
+
+
+def test_a_hundred_drones_make_a_valid_fleet_with_unique_slots():
+    fleet = fleet_from_dict({"drones": [{"pad": [3 * (i % 10), 3 * (i // 10)]} for i in range(100)]})
+    slots = slot_offsets("box", 100, 4.0) + 50.0
+    assert sorted(assign_slots(fleet.pads, slots)) == list(range(100))
+    assert np.diff(fleet.layers) == pytest.approx([2.0] * 99)
+    assert fleet.max_time > 600 + 3 * fleet.layers[-1] - 1   # time to climb the tall stack
+
+
 def test_speed_profile_is_smooth_and_covers_the_distance():
     for length in (1.0, 40.0):  # too short to reach cruise speed, and long enough
         p = SpeedProfile(length, 3.0)
@@ -72,8 +91,7 @@ def test_example_fleets_load_and_round_trip(path, tmp_path):
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"drones": []}, "1 to 8"),
-    ({"drones": [{"pad": [3 * i, 0]} for i in range(9)]}, "1 to 8"),
+    ({"drones": []}, "at least one"),
     ({"drones": [{"pad": [0, 0]}, {"pad": [1, 0]}]}, "closer than"),
     ({"drones": [{"name": "A", "pad": [0, 0]}, {"name": "A", "pad": [5, 0]}]}, "unique"),
     ({"drones": [{"name": "../x", "pad": [0, 0]}]}, "letters"),

@@ -1,6 +1,6 @@
 # Drone Sim
 
-A 3D quadcopter simulator in Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet of up to 8 drones in formation.
+A 3D quadcopter simulator in Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet in formation: up to 8 drones live, or any number computed first and watched afterwards.
 
 The physics covers:
 - gravity
@@ -109,9 +109,9 @@ Coordinates are metres from the take-off point: x = east, y = north, z = up. Hea
 .venv/Scripts/python main.py --mode fleet --fleet fleets/survey_demo.yaml --headless
 ```
 
-One coordinator flies 1 to 8 drones. They take off, form up, fly to `deploy_at` together, split up to do their roles, regroup, fly back and land on their own pads.
+One coordinator flies the whole fleet. The drones take off, form up, fly to `deploy_at` together, split up to do their roles, regroup, fly back and land on their own pads.
 
-**The setup screen** edits everything a fleet file can hold, next to a map of the result, except the radio range, camera angle, time limit and loop rates, which are kept from the file. `Tab` or the up/down arrows move between fields, typing edits, left/right or a click changes a choice, `Enter` presses a button. START stays grey, with the reason shown, while something is invalid. Save writes `fleets/<name>.yaml`.
+**The setup screen** edits everything a fleet file can hold, next to a map of the result, except the radio range, camera angle, time limit and loop rates, which are kept from the file. `Tab` or the up/down arrows move between fields, typing edits, left/right or a click changes a choice, `Enter` presses a button. The number of drones, and which drone you are editing, can also be typed. The start buttons stay grey, with the reason shown, while something is invalid. FLY LIVE simulates while you watch; SIMULATE, THEN WATCH computes the whole flight first (next section). Save writes `fleets/<name>.yaml`.
 
 **Fleet files** (`fleets/*.yaml`):
 
@@ -145,6 +145,24 @@ While split up, each drone works at its own altitude (`layer_spacing` apart), so
 | `C`, `P`, `+`/`-`, `Backspace`, `Esc` | As everywhere else (the F1 panel is single-drone only) |
 
 The panel at the top right shows how fast the simulation really runs. If it drops below x1.0 your computer can't keep up with that many drones; the flight stays correct, just slower. Lowering `physics_hz: 400` and `firmware_hz: 200` in the fleet file helps.
+
+### Simulate first, watch later: any number of drones
+
+Live flight is limited to 8 drones, because the simulation has to keep up with the clock. Computed in advance there is no limit:
+
+```bash
+.venv/Scripts/python main.py --mode fleet                                                # setup screen: SIMULATE, THEN WATCH
+.venv/Scripts/python main.py --mode fleet --fleet fleets/survey_demo.yaml --simulate-first   # compute with a progress screen, then watch
+.venv/Scripts/python main.py --mode fleet --fleet fleets/survey_demo.yaml --headless     # compute without any window
+.venv/Scripts/python main.py --mode replay --replay fleetlog_survey_demo.npz             # watch it, now or any time later
+```
+
+- Fleets over 8 drones use this automatically, even without `--simulate-first`.
+- The flight is saved as `fleetlog_<fleet>.npz`; `--log FILE` picks another name.
+- While it computes, `Enter` stops early and shows what is done so far, and `Esc` goes back to the setup screen (or quits).
+- Playback has the normal fleet view keys, plus the left/right arrows to skip 10 s back or forward. Nothing is simulated during playback, so it runs smoothly and `+` really speeds it up.
+
+Computing takes time in proportion to the number of drones: roughly 0.1 s per drone for every second of flight on one core, so a five-minute flight with 50 drones takes about 25 minutes. Every drone also gets its own altitude layer, so big fleets fly tall stacks: 50 drones at the default 2 m layers reach 108 m. A smaller `layer_spacing` (1.5 at least) keeps flights shorter. For more than 8 drones, a headless run writes the per-drone telemetry CSVs only if you ask for them with `--telemetry`.
 
 ## Flight data
 

@@ -6,9 +6,6 @@ the average slot. Neighbouring slots are never closer than `spacing`.
 
 from __future__ import annotations
 
-from functools import lru_cache
-from itertools import permutations
-
 import numpy as np
 
 
@@ -60,14 +57,39 @@ def slot_offsets(kind: str, count: int, spacing: float, heading: float = 0.0) ->
     return spacing * unit @ np.array([[c, s], [-s, c]])
 
 
-@lru_cache(maxsize=None)
-def _permutations(n: int) -> np.ndarray:
-    return np.array(list(permutations(range(n))))
-
-
 def assign_slots(starts, slots) -> np.ndarray:
-    """slot index for each drone, minimising the total straight-line distance (exact, n <= 8)."""
+    """slot index for each drone, minimising the total straight-line distance (exact).
+
+    Hungarian algorithm: drones are added one at a time, and each addition reshuffles the earlier
+    ones along the cheapest chain of swaps. `u` and `v` are the usual row and column potentials.
+    """
     starts, slots = np.asarray(starts, dtype=float), np.asarray(slots, dtype=float)
-    distance = np.linalg.norm(starts[:, None] - slots[None, :], axis=2)
-    options = _permutations(len(starts))
-    return options[distance[np.arange(len(starts)), options].sum(axis=1).argmin()]
+    n = len(starts)
+    # Column n is a dummy that holds the drone being placed.
+    cost = np.linalg.norm(starts[:, None] - slots[None, :], axis=2)
+    u, v = np.zeros(n), np.zeros(n + 1)
+    owner = np.full(n + 1, -1)  # drone in each slot
+    for drone in range(n):
+        owner[n] = drone
+        slot = n
+        best = np.full(n, np.inf)               # cheapest known way to reach each slot
+        previous = np.full(n, n)                # the slot it is reached from
+        visited = np.zeros(n + 1, dtype=bool)
+        while owner[slot] >= 0:
+            visited[slot] = True
+            row = owner[slot]
+            free = ~visited[:n]
+            reduced = cost[row] - u[row] - v[:n]
+            better = free & (reduced < best)
+            best[better], previous[better] = reduced[better], slot
+            slot = int(np.where(free, best, np.inf).argmin())
+            delta = best[slot]
+            u[owner[visited]] += delta
+            v[visited] -= delta
+            best[free] -= delta
+        while slot != n:                        # shift everyone along the chain
+            owner[slot] = owner[previous[slot]]
+            slot = previous[slot]
+    out = np.empty(n, dtype=int)
+    out[owner[:n]] = np.arange(n)
+    return out

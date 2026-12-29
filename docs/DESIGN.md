@@ -583,11 +583,19 @@ A fleet is several complete single-drone simulations sharing a clock, not a simp
 
 Drones that still come within one airframe width of each other lose their rotors and fall. Rotor wash is not modelled, so flying one drone right below another is more benign here than in reality.
 
-**Moving in formation.** The formation centre follows a trapezoidal speed profile along a straight line. Every drone tracks `centre(t) + slot offset` with velocity and acceleration feed-forward, timed from the moment the shared `Sync` opened. Slots are assigned by trying every permutation (at most 8! = 40320) and keeping the one with the least total travel.
+**Moving in formation.** The formation centre follows a trapezoidal speed profile along a straight line. Every drone tracks `centre(t) + slot offset` with velocity and acceleration feed-forward, timed from the moment the shared `Sync` opened. Slots are assigned with the Hungarian algorithm, which finds the least total travel exactly in about n³ steps. Trying every permutation, as the first version did, stops being possible at around ten drones.
 
 **Roles** turn parameters into waypoints and keep score from 5 Hz observations. The camera footprint is a circle of radius `h tan(fov/2)` and the radio has a fixed range. Both are evaluated on the physics side (`physics/payload.py`), because they depend on where the drone really is.
 
 **Speed.** Eight flight stacks have to fit into real time. Two changes made that possible: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
+
+**Simulating first.** More than eight drones don't fit into real time in Python, so live flight stops there (`LIVE_MAX_DRONES`). Larger fleets are computed in advance and then played back:
+- `headless.FleetRun` computes the flight in slices of wall time. The command line runs it to the end; in the window, `ComputeScreen` runs 0.1 s of it per frame, so the window keeps responding and the flight can be cancelled or cut short. No threads are involved.
+- `FleetLogRecorder` samples every drone's state at 25 Hz, plus phases, steps and role reports whenever they change. `FlightLog` stores this with the fleet description in one compressed `.npz`, without pickled objects, so opening a log can't run code.
+- `FleetReplay` jumps straight to a moment and interpolates between two samples (attitude as quaternions), so the cost per frame doesn't depend on playback speed, and skipping is free. It stands in for `FleetSimulation` in the viewer, as `ReplayCoordinator` does for `Coordinator`.
+- Beyond eight drones the viewer draws each one as a single still mesh, names only the selected one, shortens the trails and lists eight drones at a time.
+
+Two parts of the plan depend on fleet size. Every drone has its own layer, so the top one of 50 works at 108 m: timeouts and the default time limit grow with the layer height, and a drone above 20 m descends to 20 m at full speed before the slow final landing.
 
 ## 6. Tools around the core
 
@@ -605,7 +613,7 @@ Drones that still come within one airframe width of each other lose their rotors
 
 ## 7. How correctness is established
 
-There are 280 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
+There are 293 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
 
 Every physics or firmware feature got such a test when it was written. Many of the design decisions above were *discovered* by a test failing, then traced to a real cause:
 

@@ -16,6 +16,7 @@ LABEL_WIDTH = 0.17
 FIELD_WIDTH = 0.27
 COLUMNS = {"fleet": (-0.86, 0.37), "drone": (-0.38, 0.37), "actions": (-0.38, -0.27)}  # x, top y
 MAP_CENTER, MAP_SIZE = (0.49, 0.02), (0.72, 0.76)
+MAX_MAP_LABELS = 12         # beyond this only the drone being edited is named on the map
 MAX_FIELD_CHARS = 21        # what fits in a field; longer text shows its end while being edited
 
 DRONE_COLORS = [color.rgb32(*c) for c in (
@@ -61,7 +62,7 @@ class _RowView(Entity):
         self.value.position = (field_x + 0.01, 0, -0.02)
         self.value.color = color.white if row.enabled else color.gray
         if button and row.enabled:
-            fill = color.rgb32(40, 130, 70) if row.key == "start" else color.rgb32(60, 90, 130)
+            fill = color.rgb32(40, 130, 70) if row.key in ("start", "simulate") else color.rgb32(60, 90, 130)
         else:
             fill = color.rgb32(38, 44, 54)
         self.box.color = fill.tint(0.18) if focused else fill
@@ -116,7 +117,7 @@ class SetupScreen(Entity):
             used[row.column] += 1
         for view in self.views[len(rows):]:
             view.enabled = False
-        self.status.text = self.form.message or self.form.error or "Ready to start"
+        self.status.text = self.form.message or self.form.error or self.form.ready_text
         self.status.color = (color.orange if self.form.error and not self.form.message
                              else color.white if self.form.message else color.lime)
         self._draw_map()
@@ -166,7 +167,8 @@ class SetupScreen(Entity):
                     label(data["outlines"][i][0], name, c)
             dot(data["pads"][i], 0.012, c)
             dot(data["slots"][i], 0.012, c, "circle")
-            label(data["slots"][i], name, c)
+            if len(data["names"]) <= MAX_MAP_LABELS or i == self.form.selected:
+                label(data["slots"][i], name, c)
         for name, p in data["markers"]:
             dot(p, 0.014, color.red)
             label(p, name, color.white)

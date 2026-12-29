@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - **ANGLE**: self-levelling, with altitude and heading hold.
   - **POSITION**: GPS-style hold; releasing the keys stops the drone where it is.
 - Scripted **missions** from YAML files in `missions/`, or from a Python file defining `mission(m)`.
-- **Fleets** of 1–8 drones flown by one coordinator, from `fleets/*.yaml` or the setup screen.
+- **Fleets** flown by one coordinator, from `fleets/*.yaml` or the setup screen: up to 8 drones live, any number computed first and played back.
 
 The project is built in stages, following the plan in `docs/PLAN.md`.
 - All stages 0–8 are done. Stage 8 added: telemetry plots, telemetry recording from the viewer, the F1 live-tuning panel, replay, motor-failure injection, ground effect, and an optional battery model.
@@ -49,7 +49,8 @@ python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"
 .venv/Scripts/python plot_flight.py telemetry_demo.csv [--out x.png] [--show]
 .venv/Scripts/python main.py --mode replay --replay telemetry_demo.csv
 .venv/Scripts/python main.py --mode manual --flight-mode angle --battery   # battery model on
-.venv/Scripts/python main.py --mode fleet [--fleet fleets/survey_demo.yaml [--setup | --headless]]   # no file = setup screen
+.venv/Scripts/python main.py --mode fleet [--fleet fleets/survey_demo.yaml [--setup | --headless | --simulate-first]]   # no file = setup screen
+.venv/Scripts/python main.py --mode replay --replay fleetlog_survey_demo.npz   # watch a fleet computed earlier
 ```
 
 A headless mission prints a step log and its outcome, and writes `telemetry_<mission>.csv` (gitignored). The exit code is 0 for complete, 1 for crashed or timeout, 2 for a mission file or telemetry load error.
@@ -60,6 +61,7 @@ Recording rates:
 
 To check visuals without a human, run with `--auto-exit SECONDS --screenshot .scratch/x.png` and then open the PNG.
 - Add `--keys "1:x 4.5:+space 6.5:-space"` to script key input: `T:KEY` taps, `T:+KEY` holds, `T:-KEY` releases.
+- Keys with a space in their name take an underscore: `5:right_arrow`, `6:scroll_up`.
 - Times are wall-clock seconds. Expect about 1 s of startup lag.
 - Stabilized modes wait about 2.5 s of sim time for GPS home before they will take off.
 - `.scratch/` is gitignored. Put throwaway debug scripts there too.
@@ -140,6 +142,9 @@ Fleets (`src/dronesim/fleet/`):
   - It knows only `fc.estimate` plus pad positions, never the true state. What a camera or radio would report comes from `physics/payload.py` through `FleetObservation`.
   - Separation is by construction: slot spacing in formation, one altitude layer per drone otherwise, and a `Sync` before every switch between the two. Keep that when adding phases.
   - Lost drones are dropped from every `Sync`.
+- Only live flight is limited (`LIVE_MAX_DRONES`). Nothing in `fleet/` may assume a maximum: keep algorithms polynomial and give timeouts that grow with the layer height.
+- Computing first: `headless.FleetRun` computes in slices (`work(wall_seconds)`), so the window's `ComputeScreen` and the headless CLI share it. `fleet/flight_log.py` records (`FleetLogRecorder`), stores (`.npz`) and plays back.
+  - `FleetReplay` and `ReplayCoordinator` stand in for `FleetSimulation` and `Coordinator` in `FleetViewer`. If the viewer needs something new from a coordinator, add it to both, and record it in the log (bump `LOG_VERSION`).
 - Roles live in `fleet/roles.py`. To add one, subclass `Role`, set `kind`, `defaults`, `setup`, `reset`, `path` and `report`, and add it to `ROLES`; the loader and setup screen pick it up. Roles are non-weapon by decision.
 - `FleetConfig` validates everything on construction and raises `FleetConfigError`; `fleet_to_dict` is its inverse.
 - The setup form's behaviour is all in `control/fleet_setup.py` (no Ursina); `viz/setup_screen.py` only draws rows and forwards input. Ursina `Text` parses `<...>` as tags, so pass `use_tags=False` for user text.

@@ -29,6 +29,7 @@ from dronesim.fleet.simulation import FleetObservation, FleetSimulation
 from dronesim.physics.payload import footprint_radius
 
 FORMATION_ACCEL = 1.0   # m/s^2, how hard the formation speeds up and brakes
+LAND_FROM = 20.0        # m; higher drones first come down to here at full descent speed
 SYNC_TIMEOUT = 3600.0   # s; lost drones are dropped from the wait, so this is only a backstop
 
 
@@ -149,11 +150,10 @@ class Coordinator:
     def __init__(self, fleet: FleetConfig, cfg: DroneConfig) -> None:
         self.fleet = fleet
         n = len(fleet.drones)
-        f = fleet.formation
         self.pads = fleet.pads
         layout = fleet_layout(fleet)
         self.assembly, self.deploy, self.offsets = layout.assembly, layout.deploy, layout.offsets
-        self.layers = f.altitude + f.layer_spacing * np.arange(n)
+        self.layers = fleet.layers
         self.reset()
         self.runners = [MissionRunner(FlightController(firmware_params(cfg)),
                                       Mission(fleet.drones[i].name, self._steps(i))) for i in range(n)]
@@ -178,7 +178,7 @@ class Coordinator:
             return np.asarray(xy, dtype=float) - pad
 
         def go(xy, z) -> Step:
-            return Goto([*local(xy), z], speed=f.speed, heading=f.heading, timeout=300.0)
+            return Goto([*local(xy), z], speed=f.speed, heading=f.heading, timeout=300.0 + layer)
 
         def sync(name) -> Step:
             return Sync(self, i, name)
@@ -193,7 +193,7 @@ class Coordinator:
 
         slot_start, slot_deploy = self.assembly + self.offsets[i], self.deploy + self.offsets[i]
         steps = [
-            Arm(), phase("take-off"), Takeoff(layer, timeout=60.0), sync("airborne"),
+            Arm(), phase("take-off"), Takeoff(layer, timeout=60.0 + layer), sync("airborne"),
             phase("form up"), go(slot_start, layer), sync("over slots"),
             go(slot_start, f.altitude), sync("formed up"),
             phase("transit"), move("formed up", self.assembly, self.deploy), sync("deployed"),
@@ -208,7 +208,7 @@ class Coordinator:
             phase("return"), move("reformed", self.deploy, self.assembly), sync("returned"),
             go(slot_start, layer), sync("split for landing"),
             go(pad, layer), sync("over pads"),
-            phase("land"), Land(), Disarm(), phase("done"),
+            phase("land"), *([go(pad, LAND_FROM)] if layer > LAND_FROM else []), Land(), Disarm(), phase("done"),
         ]
         return steps
 
@@ -245,10 +245,20 @@ class Coordinator:
         """The drone's own position estimate, moved from its home to world axes."""
         return self.runners[i].fc.estimate.position + np.array([*self.pads[i], 0.0])
 
+    def step_text(self, i: int) -> str:
+        """What drone i is doing right now, for display."""
+        step = self.runners[i].current
+        return step.describe() if step is not None else "done"
+
+    def report(self, i: int) -> str:
+        """Drone i's score so far, or "" before it has taken off or without a role."""
+        role = self.fleet.drones[i].role
+        return role.report() if role is not None and self.phases[i] not in ("waiting", "take-off") else ""
+
     def outcome(self, i: int) -> str:
         if i in self.lost:
             return self.lost[i]
-        return "complete" if self.runners[i].status == "complete" else "timeout"
+        return "complete" if self.runners[i].status == "complete" else "unfinished"
 
     def summary(self) -> list[str]:
         """One result line per drone, plus anything its mission runner noted (timeouts)."""

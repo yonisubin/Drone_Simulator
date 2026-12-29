@@ -69,14 +69,14 @@ def test_choices_cycle_with_arrows_and_clicks(form):
     assert form.fleet.formation.type == before
 
 
-def test_drone_count_runs_from_1_to_8_with_valid_pads(form):
+def test_drone_count_steps_up_and_down_with_valid_pads(form):
     for _ in range(12):
         form.click("count", +1)
         assert form.fleet is not None, form.error
-    assert len(form.fleet.drones) == 8
-    form.selected = 7
+    assert len(form.fleet.drones) == 15
+    form.selected = 14
     form.click("d1.role", 0)
-    for _ in range(12):
+    for _ in range(20):
         form.click("count", -1)
     assert len(form.data["drones"]) == 1 and form.selected == 0
 
@@ -129,3 +129,32 @@ def test_a_broken_file_is_reported_and_keeps_the_current_fleet(tmp_path):
     form = SetupForm(fleet_dir=tmp_path)
     form.click("load")
     assert "cannot load" in form.message and form.fleet is not None
+
+
+def test_a_typed_drone_count_keeps_the_drones_already_set_up(form):
+    type_into(form, "d0.name", "scout")
+    before = [dict(d) for d in form.data["drones"]]
+    type_into(form, "count", "45")
+    assert form.fleet is not None and len(form.fleet.drones) == 45, form.error
+    assert form.data["drones"][:3] == before            # although "4" was briefly the whole number
+    form.on_key("backspace")
+    form.on_key("backspace")                            # empty: not a number yet, nothing is thrown away
+    assert form.fleet is None and "whole number" in form.error
+    form.on_key("tab")
+    assert len(form.fleet.drones) == 4 and form.data["drones"][:3] == before
+
+
+def test_typing_a_number_picks_the_drone_to_edit(form):
+    type_into(form, "count", "20")
+    form.focus_on("drone")
+    form.on_text("1")
+    form.on_text("7")
+    assert form.selected == 16 and form.row("d16.name").get() == "D17"
+
+
+def test_more_than_eight_drones_can_only_be_simulated_first(form):
+    type_into(form, "count", "9")
+    form.click("start")
+    assert not form.start_requested and not form.row("start").enabled and "too many" in form.ready_text
+    form.click("simulate")
+    assert form.start_requested and form.simulate_first

@@ -11,6 +11,7 @@ import re
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ import numpy as np
 import yaml
 
 from dronesim.fleet.config import (
-    MAX_DRONES,
+    LIVE_MAX_DRONES,
     FleetConfig,
     fleet_from_dict,
     fleet_to_dict,
@@ -31,6 +32,7 @@ from dronesim.fleet.roles import ROLES, FleetConfigError
 
 PAD_GRID = 3.0      # m between the pads given to newly added drones
 NO_ROLE = "none"
+FORM_MAX_DRONES = 999   # only guards against typing slips; fleet files have no limit
 
 
 def default_fleet() -> dict:
@@ -49,7 +51,7 @@ class Row:
     kind: str                       # text | choice | button
     column: str                     # fleet | drone | actions
     get: Callable[[], str] = lambda: ""
-    set: Callable[[str], None] | None = None        # text rows
+    set: Callable[[str], None] | None = None        # rows that can be typed into
     step: Callable[[int], None] | None = None       # choice rows: -1 or +1
     press: Callable[[], None] | None = None         # button rows
     enabled: bool = True
@@ -101,12 +103,14 @@ class SetupForm:
         self.fleet_dir = Path(fleet_dir)
         self.data = fleet_to_dict(fleet) if fleet is not None else default_fleet()
         self.start_requested = False
+        self.simulate_first = False             # how to start: compute the flight in advance, or fly live
         self.message = ""
         self.selected = 0                       # drone being edited
         self.focus = "formation.type"           # key of the focused row
         self._draft: tuple[str, str] | None = None      # (row key, text exactly as typed so far)
         self._confirm_save: Path | None = None
         self._role_memory: dict[tuple[int, str], dict] = {}  # parameters of roles switched away from
+        self._removed: list[dict] = []          # drones taken out by lowering the count, last one on top
         self._refresh_files()
         if file in self.files:
             self.file = file
@@ -114,7 +118,20 @@ class SetupForm:
 
     # --- validation -----------------------------------------------------------------------------
 
+    @property
+    def can_fly_live(self) -> bool:
+        return self.fleet is not None and len(self.fleet.drones) <= LIVE_MAX_DRONES
+
+    @property
+    def ready_text(self) -> str:
+        if self.can_fly_live:
+            return "Ready to start"
+        return f"Ready. Over {LIVE_MAX_DRONES} drones is too many to fly live: simulate, then watch"
+
     def _validate(self) -> None:
+        if self._draft is not None and self._draft[0] == "count" and not self._count_from(self._draft[1]):
+            self.fleet, self.error = None, f"drones: type a whole number from 1 to {FORM_MAX_DRONES}"
+            return
         try:
             self.fleet: FleetConfig | None = fleet_from_dict(deepcopy(self.data))
             self.error = ""
@@ -142,6 +159,12 @@ class SetupForm:
             return to_text(holder.get(name))
         return Row(key, label, "text", column, get=get, set=set_value)
 
+    def _number_choice(self, key: str, label: str, column: str, get, step, choose) -> Row:
+        """A choice that can also be typed in as a number."""
+        def shown() -> str:
+            return self._draft[1] if self._draft is not None and self._draft[0] == key else get()
+        return Row(key, label, "choice", column, get=shown, step=step, set=choose)
+
     def _choice(self, key: str, label: str, column: str, options: list[str], get, choose) -> Row:
         def step(direction: int) -> None:
             if options:
@@ -156,7 +179,9 @@ class SetupForm:
             self._choice("file", "fleet file", "fleet", self.files, lambda: self.file, self._choose_file),
             Row("load", "Load this file", "button", "fleet", press=self.load, enabled=bool(self.files)),
             self._text("name", "name", "fleet", d, "name", "name"),
-            Row("count", "drones", "choice", "fleet", get=lambda: str(len(d["drones"])), step=self._step_count),
+            self._number_choice("count", "drones", "fleet", lambda: str(len(d["drones"])),
+                                lambda direction: self._set_count(len(d["drones"]) + direction),
+                                lambda text: self._set_count(self._count_from(text))),
             self._choice("formation.type", "formation", "fleet", list(FORMATIONS), lambda: f["type"],
                          lambda v: f.update(type=v)),
             self._text("formation.spacing", "spacing, m", "fleet", f, "spacing"),
@@ -172,8 +197,9 @@ class SetupForm:
         drone = d["drones"][self.selected]
         names = [str(x["name"]) for x in d["drones"]]
         rows += [
-            Row("drone", "editing drone", "choice", "drone",
-                get=lambda: f"{names[self.selected]} ({self.selected + 1}/{len(names)})", step=self._step_drone),
+            self._number_choice("drone", "editing drone", "drone",
+                                lambda: f"{names[self.selected]} ({self.selected + 1}/{len(names)})",
+                                self._step_drone, self._pick_drone),
             self._text(f"d{self.selected}.name", "name", "drone", drone, "name", "name"),
             self._text(f"d{self.selected}.pad", "pad x, y", "drone", drone, "pad", "list"),
             self._choice(f"d{self.selected}.role", "role", "drone", [NO_ROLE, *ROLES],
@@ -187,7 +213,9 @@ class SetupForm:
                                        "list" if isinstance(default, list) else "scalar"))
         rows += [
             Row("save", "Save", "button", "actions", press=self.save, enabled=self.fleet is not None),
-            Row("start", "START", "button", "actions", press=self.start, enabled=self.fleet is not None),
+            Row("start", "FLY LIVE", "button", "actions", press=self.start, enabled=self.can_fly_live),
+            Row("simulate", "SIMULATE, THEN WATCH", "button", "actions", press=self.simulate,
+                enabled=self.fleet is not None),
         ]
         return rows
 
@@ -209,28 +237,54 @@ class SetupForm:
     def _step_drone(self, direction: int) -> None:
         self.selected = (self.selected + direction) % len(self.data["drones"])
 
-    def _step_count(self, direction: int) -> None:
+    def _pick_drone(self, text: str) -> None:
+        if text.isdecimal() and 1 <= int(text) <= len(self.data["drones"]):
+            self.selected = int(text) - 1
+
+    @staticmethod
+    def _count_from(text: str) -> int:
+        """The typed number of drones, or 0 if it isn't one."""
+        return int(text) if text.isdecimal() and int(text) <= FORM_MAX_DRONES else 0
+
+    def _set_count(self, wanted: int) -> None:
+        """Add or remove drones at the end. Removed ones come back when the count goes up again, so
+        typing "12" over "10" (through "1") loses nothing."""
+        if not 1 <= wanted <= FORM_MAX_DRONES:
+            return
         drones = self.data["drones"]
-        if direction < 0 and len(drones) > 1:
-            drones.pop()
-            for key in [k for k in self._role_memory if k[0] == len(drones)]:
-                del self._role_memory[key]
-        elif direction > 0 and len(drones) < MAX_DRONES:
-            names = {str(x["name"]) for x in drones}
-            name = next(f"D{i}" for i in range(1, 100) if f"D{i}" not in names)
-            drones.append({"name": name, "pad": self._free_pad()})
+        while len(drones) > wanted:
+            self._removed.append(drones.pop())
+        while len(drones) < wanted:
+            drones.append(self._next_drone())
         self.selected = min(self.selected, len(drones) - 1)
 
-    def _free_pad(self) -> list[float]:
-        """First spot on a 4-wide grid that is clear of every valid pad."""
-        taken = [d["pad"] for d in self.data["drones"]
-                 if isinstance(d["pad"], list) and len(d["pad"]) == 2
-                 and all(isinstance(v, (int, float)) for v in d["pad"])]
-        for k in range(200):
-            spot = [PAD_GRID * (k % 4), PAD_GRID * (k // 4)]
-            if all(np.hypot(spot[0] - x, spot[1] - y) >= PAD_GRID - 1e-9 for x, y in taken):
+    def _next_drone(self) -> dict:
+        drones = self.data["drones"]
+        names = {str(x["name"]) for x in drones}
+        pads = self._valid_pads()
+        if self._removed:
+            old = self._removed.pop()
+            if str(old["name"]) not in names and not any(p == old["pad"] for p in pads):
+                return old
+            self._removed.clear()
+        for key in [k for k in self._role_memory if k[0] >= len(drones)]:
+            del self._role_memory[key]
+        return {"name": next(f"D{i}" for i in count(1) if f"D{i}" not in names), "pad": self._free_pad(pads)}
+
+    def _valid_pads(self) -> list[list[float]]:
+        return [d["pad"] for d in self.data["drones"]
+                if isinstance(d["pad"], list) and len(d["pad"]) == 2
+                and all(isinstance(v, (int, float)) for v in d["pad"])]
+
+    @staticmethod
+    def _free_pad(taken: list[list[float]]) -> list[float]:
+        """First spot that is clear of every pad, on a grid that stays roughly square."""
+        width = max(4, int(np.ceil(np.sqrt(len(taken) + 1))))
+        pads = np.array(taken, dtype=float).reshape(-1, 2)
+        for k in count():
+            spot = [PAD_GRID * (k % width), PAD_GRID * (k // width)]
+            if (np.hypot(*(pads - spot).T) >= PAD_GRID - 1e-9).all():
                 return spot
-        raise AssertionError("unreachable: 8 drones cannot block 200 grid spots")
 
     def _refresh_files(self) -> None:
         self.files = sorted(p.name for p in self.fleet_dir.glob("*.yaml"))
@@ -247,6 +301,7 @@ class SetupForm:
             return
         self.selected = 0
         self._role_memory.clear()
+        self._removed.clear()
         self._changed()
         self.message = f"loaded {self.file}"
 
@@ -274,7 +329,10 @@ class SetupForm:
         self.message = f"saved {path}"
 
     def start(self) -> None:
-        self.start_requested = self.fleet is not None
+        self.simulate_first, self.start_requested = False, self.can_fly_live
+
+    def simulate(self) -> None:
+        self.simulate_first, self.start_requested = True, self.fleet is not None
 
     # --- input -----------------------------------------------------------------------------------
 
@@ -282,7 +340,10 @@ class SetupForm:
         return next((r for r in self.rows() if r.key == key), None)
 
     def focus_on(self, key: str) -> None:
+        stale = self.fleet is None and self._draft is not None
         self.focus, self._draft = key, None
+        if stale:  # a half-typed drone count is dropped, not applied
+            self._validate()
 
     def _move_focus(self, direction: int) -> None:
         keys = [r.key for r in self.rows() if r.enabled]
@@ -330,16 +391,21 @@ class SetupForm:
             self._move_focus(+1)
         elif key in ("left arrow", "left", "right arrow", "right") and row.kind == "choice":
             self._step(row, -1 if key.startswith("left") else +1)
-        elif key == "backspace" and row.kind == "text":
+        elif key == "backspace" and row.set is not None:
             self._edit(row, row.get()[:-1])
-        elif key == "delete" and row.kind == "text":
+        elif key == "delete" and row.set is not None:
             self._edit(row, "")
 
     def on_text(self, char: str) -> None:
-        """A typed character, appended to the focused text field."""
+        """A typed character, appended to the focused text field. In a choice it starts a new number."""
         row = self.row(self.focus)
-        if row is not None and row.kind == "text" and char.isprintable():
+        if row is None or row.set is None or not char.isprintable():
+            return
+        if row.kind == "text":
             self._edit(row, row.get() + char)
+        elif char.isdecimal():
+            typed = self._draft[1] if self._draft is not None and self._draft[0] == row.key else ""
+            self._edit(row, typed + char)
 
     # --- map -------------------------------------------------------------------------------------
 

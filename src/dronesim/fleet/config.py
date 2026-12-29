@@ -23,7 +23,7 @@ from dronesim.fleet.roles import (
     point,
 )
 
-MAX_DRONES = 8
+LIVE_MAX_DRONES = 8      # what can be simulated while watching; computed in advance there is no limit
 MIN_SPACING = 2.0        # m, between formation slots and between pads
 MIN_LAYER_SPACING = 1.5  # m, between the altitude layers used while the formation is split
 
@@ -68,22 +68,22 @@ class FleetConfig:
     markers: tuple[tuple[str, tuple[float, float]], ...] = ()
     radio_range: float = 60.0       # m
     camera_fov: float = 60.0        # deg, full cone angle of the downward camera
-    time_limit: float = 600.0       # s of sim time
+    time_limit: float | None = None  # s of sim time; None = generous, and longer for tall stacks of layers
     physics_hz: int = 500
     firmware_hz: int = 250
 
     def __post_init__(self) -> None:
         n = len(self.drones)
-        if not 1 <= n <= MAX_DRONES:
-            raise FleetConfigError(f"a fleet has 1 to {MAX_DRONES} drones, got {n}")
+        if n < 1:
+            raise FleetConfigError("a fleet needs at least one drone")
         names = [d.name for d in self.drones]
         if len(set(names)) != n:
             raise FleetConfigError("drone names must be unique")
         pads = np.array([d.pad for d in self.drones])
-        for i in range(n):
-            for j in range(i):
-                if np.linalg.norm(pads[i] - pads[j]) < MIN_SPACING:
-                    raise FleetConfigError(f"pads of {names[j]} and {names[i]} are closer than {MIN_SPACING:g} m")
+        for i in range(1, n):
+            close = np.nonzero(np.linalg.norm(pads[:i] - pads[i], axis=1) < MIN_SPACING)[0]
+            if len(close):
+                raise FleetConfigError(f"pads of {names[close[0]]} and {names[i]} are closer than {MIN_SPACING:g} m")
         unknown = set(self.environment) - ENV_KEYS
         if unknown:
             raise FleetConfigError(f"unknown environment keys {sorted(unknown)} (known: {sorted(ENV_KEYS)})")
@@ -96,7 +96,8 @@ class FleetConfig:
         number(self.environment.get("altitude", 0.0), "environment altitude", -500.0, 6000.0)
         number(self.radio_range, "radio_range", 1.0)
         number(self.camera_fov, "camera_fov", 5.0, 150.0)
-        number(self.time_limit, "time_limit", 1.0)
+        if self.time_limit is not None:
+            number(self.time_limit, "time_limit", 1.0)
         for hz in (self.physics_hz, self.firmware_hz):
             number(hz, "loop rate", 100, 2000)
         if self.physics_hz % self.firmware_hz:
@@ -110,6 +111,17 @@ class FleetConfig:
     @property
     def pads(self) -> np.ndarray:
         return np.array([d.pad for d in self.drones], dtype=float)
+
+    @property
+    def layers(self) -> np.ndarray:
+        """Working altitude of each drone, m."""
+        return self.formation.altitude + self.formation.layer_spacing * np.arange(len(self.drones))
+
+    @property
+    def max_time(self) -> float:
+        """s of sim time after which a flight is given up."""
+        # The highest drone climbs to its layer three times and comes down three times.
+        return 600.0 + 3.0 * float(self.layers[-1]) if self.time_limit is None else self.time_limit
 
 
 def _known(data, cls, what: str) -> dict:
@@ -164,7 +176,8 @@ def fleet_to_dict(fleet: FleetConfig) -> dict:
     if fleet.markers:
         out["markers"] = {name: list(p) for name, p in fleet.markers}
     for key in ("radio_range", "camera_fov", "time_limit", "physics_hz", "firmware_hz"):
-        out[key] = getattr(fleet, key)
+        if getattr(fleet, key) is not None:
+            out[key] = getattr(fleet, key)
     out["drones"] = []
     for d in fleet.drones:
         entry: dict[str, Any] = {"name": d.name, "pad": list(d.pad)}
