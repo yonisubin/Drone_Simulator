@@ -21,6 +21,7 @@ The project is built in stages, following the plan in `docs/PLAN.md`.
   - Regenerate one figure with `python docs/report/figures/make_figures.py circle`, or only the macros with `... none`. Then run `cd docs/report && latexmk -pdf main.tex`, using MiKTeX with biber.
   - `siunitx` is broken on this MiKTeX, so use the report's `\unit{}` macro.
   - On Linux: `apt-get install --no-install-recommends texlive-latex-extra texlive-pictures texlive-bibtex-extra texlive-fonts-recommended texlive-science lmodern latexmk biber`, then `latexmk -pdf main.tex` as above.
+  - `make_figures.py crowds` flies random crowds on 4 processes (about 3 min). Rerun it after changing the avoidance; `docs/DESIGN.md` and `docs/USAGE.md` quote its numbers too.
   - `make_figures.py fleet_cost` measures wall time, so run it with nothing else running. Its numbers belong to whichever machine ran it, and the Performance section names that machine.
   - The report quotes test counts per module and in total (Results chapter, abstract, conclusion, appendix); recount them with `pytest --collect-only -q` when tests are added.
   - Copy `main.pdf` to `docs/Drone_Sim_Report.pdf` after rebuilding.

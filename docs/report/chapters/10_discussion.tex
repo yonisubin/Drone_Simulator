@@ -117,6 +117,7 @@ The simulator is deliberately simplified in several respects:
   \item \textbf{The flight controller} cannot fly with a failed motor; that requires a dedicated
         reduced-actuation strategy that sacrifices yaw control \cite{mueller2014stability}.
   \item \textbf{Missions} are fixed step lists built before take-off and cannot branch on live data.
+        A scripted drone in a fleet dodges the others but then resumes the same script.
         Fleet missions go slightly further: drones wait for each other, and a search ends early once it
         has found what it was looking for.
   \item \textbf{Fleets} have no rotor wash between drones, so flying directly beneath another drone is

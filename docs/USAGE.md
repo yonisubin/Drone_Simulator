@@ -263,7 +263,10 @@ drones:
 - The result lists how often each drone avoided others, and the closest approach of the whole flight. The selected drone's step shows whom it is avoiding.
 - Pads, and slots of a formation, must be 0.7 m further apart than `min_distance`. The radio must reach at least 32.7 m plus `min_distance`. Otherwise the fleet is refused.
 - A formation without scripts doesn't need it, because of the altitude layers. Set `min_distance` to switch it on there too, for the part of the flight where the drones are split up.
-- It is not an absolute guarantee. In a space too small for everyone the drones give way as well as they can, but the distance can be undercut. Check the closest approach at the end.
+- Each dodge is the smallest possible at that moment; whole routes are not planned to be optimal. The time lost against flying alone is about 1% in `crossing_scripts.yaml`, and 6–7% for 10 drones in 40 × 40 m.
+- The simulated radio is perfect: within range no message is lost or late. Real ones are not.
+- A drone dodges and then carries on with its script; it can't change its plan in flight. If it is held up for too long, it gives up that step, and the result notes it.
+- It is not an absolute guarantee. In a space too small for everyone the drones give way as well as they can, but the distance can be undercut. In tests with a 3 m minimum in wind and gusts, crowds of 8 in 36 × 36 m stayed 3.19 m apart, but one crowd of 10 in 40 × 40 m came to 2.98 m. Set the minimum a little higher than you really need, and check the closest approach at the end.
 
 #### Settings
 

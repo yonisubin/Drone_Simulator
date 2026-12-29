@@ -21,6 +21,7 @@ F4 & The user can fly through a stabilising controller and switch modes in fligh
 F5 & Manoeuvres can be scripted and run with or without graphics. & \cref{sec:res-missions} \\
 F6 & A 3D view shows the vehicle, its environment and its internal state in real time. & \cref{sec:res-visual} \\
 F7 & Several drones fly at once under one controller, in selectable formations and roles (added later). & \cref{sec:res-fleets} \\
+F8 & Each drone in a fleet can fly its own script, and the drones keep a chosen minimum distance (added later). & \cref{sec:res-crossing} \\
 \multicolumn{3}{@{}l}{\emph{Non-functional}} \\
 N1 & The flight controller uses only simulated sensor outputs, never the true state. & architecture \\
 N2 & Results are reproducible: identical inputs produce identical flights. & seeded RNGs, tests \\
@@ -59,8 +60,9 @@ that every later stage could also be checked by eye.
 \end{table}
 
 Fleets were added afterwards in the same way: first the lockstep simulation and the speed it
-needed, then formations and the coordinator, then the roles, and finally the setup screen
-(\cref{ch:fleets}).
+needed, then formations and the coordinator, then the roles and the setup screen,
+and finally individual scripts and collision avoidance (\cref{ch:fleets}). The avoidance was tuned on a fast
+simplified model with many random crowds and then confirmed in the full simulation.
 
 \section{Test-driven verification}\label{sec:method-tests}
 

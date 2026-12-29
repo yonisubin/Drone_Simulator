@@ -26,6 +26,7 @@ python -m venv .venv
 .venv/Scripts/python main.py --mode manual --flight-mode position                # fly it: X arms, Space climbs, W/A/S/D move
 .venv/Scripts/python main.py --mode mission --mission missions/demo.yaml         # watch a scripted flight
 .venv/Scripts/python main.py --mode fleet                                        # plan a fleet on the setup screen, then watch it
+.venv/Scripts/python main.py --mode fleet --fleet fleets/crossing_scripts.yaml   # five drones, five scripts, avoiding each other
 ```
 
 **[docs/USAGE.md](docs/USAGE.md) is the full guide:** every mode, key, option and file format.

@@ -69,5 +69,11 @@
   "crossing_dodges": 19,
   "crossing_extra_time": 0.9311950336278185,
   "crossing_extra_distance": 0.3404841412278925,
-  "crossing_worst_delay": 3.700000000004522
+  "crossing_worst_delay": 3.700000000004522,
+  "crowd_loose_closest": 3.1947678241854756,
+  "crowd_tight_closest": 2.9838283223401714,
+  "crowd_tight_extra_min": 6.142301278475815,
+  "crowd_tight_extra_max": 7.4525316455590795,
+  "crowd_complete": 11,
+  "crowd_count": 11
 }

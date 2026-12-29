@@ -171,6 +171,8 @@ Drone_Sim/
 ## After the plan
 Added once all stages were done:
 - **Fleets:** one coordinator flies any number of drones in formation, with observation and radio-relay roles. A flight is always computed first, in two stages (motor power, then positions from it), and then played back.
+- **A script for every drone:** with or without a formation, each drone can fly its own list of places, manoeuvres and tasks.
+- **Avoidance by radio:** drones on their own scripts tell each other where they are and where they are going, and keep a minimum distance chosen before the flight with the smallest possible dodge.
 - **Setup screen** for planning a fleet, and a generated landscape in the 3D view.
 
 `docs/USAGE.md` describes how to use them and `docs/DESIGN.md` how they work.

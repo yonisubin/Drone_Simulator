@@ -746,6 +746,59 @@ def fig_crossing():
     RESULTS["crossing_worst_delay"] = float(max(landed[i] - alone[i][2][0] for i in range(n)))
 
 
+CROWD_DISTANCE = 3.0  # m, minimum distance in the random crowds
+
+
+def crowd_fleet(seed: int, n: int, box: float, goals: int, low: float):
+    """n drones that each fly to random points in the same small box, in wind and gusts."""
+    from dronesim.fleet.config import fleet_from_dict
+
+    rng = np.random.default_rng(seed)
+    columns = 4 if n <= 8 else 5
+    drones = [{"pad": [4 * (i % columns), 4 * (i // columns)], "role": {"script": {"altitude": 8, "steps": [
+        {"goto": [float(rng.uniform(-box, box)), float(rng.uniform(-box, box)), float(rng.uniform(low, 14))]}
+        for _ in range(goals)]}}} for i in range(n)]
+    return fleet_from_dict({"formation": {"type": "none"}, "min_distance": CROWD_DISTANCE, "radio_range": 80,
+                            "environment": {"wind": [4, 0, 0], "gusts": 1.0}, "drones": drones})
+
+
+def fly_crowd(job):
+    """(closest approach, landing time per drone, all complete without a step given up); only: fly one drone alone."""
+    from dronesim.fleet.coordinator import build_fleet
+
+    *crowd, only = job
+    fleet = crowd_fleet(*crowd)
+    if only is not None:
+        fleet = replace(fleet, drones=(fleet.drones[only],))
+    sim, coordinator = build_fleet(fleet, CFG)
+    landed = [np.nan] * len(fleet.drones)
+    while not coordinator.finished and sim.time < 400:
+        sim.run_for(0.1)
+        for i, runner in enumerate(coordinator.runners):
+            if np.isnan(landed[i]) and runner.status == "complete":
+                landed[i] = sim.time
+    good = coordinator.finished and not coordinator.lost and not any(r.notes for r in coordinator.runners)
+    return sim.min_separation, landed, good
+
+
+def fig_crowds():
+    """Random crowds: is the minimum distance kept, and what does it cost? Uses several processes."""
+    from multiprocessing import Pool
+
+    loose = [(seed, 8, 18.0, 4, 7.0) for seed in range(100, 108)]
+    tight = [(seed, 10, 20.0, 6, 8.0) for seed in (1, 2, 3)]
+    jobs = [(*c, None) for c in tight + loose] + [(*c, i) for c in tight for i in range(c[1])]
+    with Pool(4) as pool:
+        results = dict(zip(jobs, pool.map(fly_crowd, jobs, chunksize=1)))
+    extra = [(sum(results[*c, None][1]) / sum(results[*c, i][1][0] for i in range(c[1])) - 1) * 100 for c in tight]
+    RESULTS["crowd_loose_closest"] = min(results[*c, None][0] for c in loose)
+    RESULTS["crowd_tight_closest"] = min(results[*c, None][0] for c in tight)
+    RESULTS["crowd_tight_extra_min"], RESULTS["crowd_tight_extra_max"] = min(extra), max(extra)
+    RESULTS["crowd_complete"] = sum(results[*c, None][2] for c in loose + tight)
+    RESULTS["crowd_count"] = len(loose + tight)
+    print("  (numbers only)", [(c[0], round(results[*c, None][0], 2), results[*c, None][2]) for c in tight + loose])
+
+
 def fig_open_loop():
     """How far a drone strays if the power of one motor in its motor log is off by one part in ten million."""
     from dronesim.fleet.config import fleet_from_dict
@@ -808,7 +861,7 @@ def main():
         RESULTS.update(json.loads(results_path.read_text()))
     figures = (fig_motor, fig_atmosphere, fig_ground_effect, fig_gusts, fig_free_fall, fig_integrators,
                fig_raw_instability, fig_roll_step, fig_bias, fig_hover, fig_wind_step, fig_circle,
-               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_crossing, fig_open_loop,
+               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_crossing, fig_crowds, fig_open_loop,
                fig_fleet_cost)
     wanted = set(sys.argv[1:])  # optional: names like "circle battery" to regenerate only those
     print("generating figures...")
@@ -851,7 +904,9 @@ FORMATS = {
     "speed_one_drone": "{:.1f}", "speed_eight_drones": "{:.1f}", "cost_fifty_drones": "{:.1f}",
     "crossing_min_distance": "{:.0f}", "crossing_closest": "{:.2f}", "crossing_time": "{:.0f}",
     "crossing_dodges": "{:.0f}", "crossing_extra_time": "{:.1f}", "crossing_extra_distance": "{:.1f}",
-    "crossing_worst_delay": "{:.1f}",
+    "crossing_worst_delay": "{:.1f}", "crowd_loose_closest": "{:.2f}", "crowd_tight_closest": "{:.2f}",
+    "crowd_tight_extra_min": "{:.0f}", "crowd_tight_extra_max": "{:.0f}", "crowd_complete": "{:.0f}",
+    "crowd_count": "{:.0f}",
     "cost_fifty_positions": "{:.1f}", "open_loop_drift": "{:.1f}",
     "speed_fifty_drones": "{:.2f}", "fifty_drones_wait": "{:.0f}",
 }

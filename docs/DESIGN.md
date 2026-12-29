@@ -601,6 +601,16 @@ Four things had to be added before the distance really held; each was found by r
 - **Reaction time.** A drone needs about 0.4 s to reach a new velocity, so everything is judged from where both will be by then. A drone about to stop at its goal is also avoided there.
 - **Exactly head-on, braking is the smallest change**, and both would wait for ever. Within about 6° of head-on they pick a side.
 
+Measured with a 3 m minimum in 4 m/s wind and 1 m/s gusts (`make_figures.py crowds`, all scripts completed):
+
+| Test | Closest approach | Time lost against flying alone |
+|---|---|---|
+| `crossing_scripts.yaml`, 5 drones | 3.36 m (2 m/s wind, 0.5 m/s gusts) | 0.9% |
+| 8 random crowds, 8 drones in 36 × 36 m | 3.19 m | not measured |
+| 3 random crowds, 10 drones in 40 × 40 m | 2.98 m | 6–7% |
+
+So the 0.7 m of padding is enough except in the tightest crowds, where it can be used up completely.
+
 A drone also waits for clear air above its pad before it takes off or lands, because it can't dodge on the way.
 
 **Roles** turn parameters into waypoints and keep score from 5 Hz observations. The camera footprint is a circle of radius `h tan(fov/2)` and the radio has a fixed range. Both are evaluated on the physics side (`physics/payload.py`), because they depend on where the drone really is.

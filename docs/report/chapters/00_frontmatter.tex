@@ -25,7 +25,8 @@ The simulator also flies fleets of any size under one controller, computed in ad
 back. They take off, assemble
 in one of six formations, fly to a deployment point, split up to survey, search, patrol or relay
 radio, regroup and return to land. Collisions are prevented by the plan itself, through slot spacing
-in formation and separate height layers elsewhere.
+in formation and separate height layers elsewhere. Alternatively, every drone flies a script of its own, and the
+drones keep a chosen minimum distance by broadcasting their positions and intentions and dodging as little as possible.
 
 The work was carried out in nine verified stages, followed by the fleet extension, and is covered by 344 automated tests that check
 physically meaningful outcomes rather than implementation details. In closed loop with noisy
@@ -35,7 +36,9 @@ tracks a \(20^\circ\) attitude command to \ResRollFinalCompensated\(^\circ\), ho
 \ResWindStepPitchTheory\(^\circ\) predicted by the drag balance), and completes a twelve-step demonstration mission that includes
 a flip. In a four-drone demonstration with wind and gusts, the drones stay within
 \ResFleetSlotErrorMax\unit{m} of their moving formation slots and never come closer to each other than
-\ResFleetMinSeparation\unit{m}. The report documents the models, the control and estimation theory, the architecture,
+\ResFleetMinSeparation\unit{m}. Five scripted drones that cross each other's paths, told to keep
+\ResCrossingMinDistance\unit{m} apart, come no closer than \ResCrossingClosest\unit{m} and lose \ResCrossingExtraTime\,\% of time by
+dodging. The report documents the models, the control and estimation theory, the architecture,
 and --- in detail --- the engineering decisions, several of which were forced by defects that the
 test suite exposed.
 
