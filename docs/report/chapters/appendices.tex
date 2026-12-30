@@ -126,8 +126,9 @@ The second demonstration, used in \cref{sec:res-crossing}, gives each drone a sc
 \code{-{}-mode demo|manual|mission|replay|fleet} & what to run (default: open-loop demonstration) \\
 \code{-{}-flight-mode raw|angle|position} & starting mode for manual flight \\
 \code{-{}-mission FILE} & mission file (\code{.yaml} or \code{.py}) \\
-\code{-{}-fleet FILE} & fleet file; without it, \code{-{}-mode fleet} opens the setup screen \\
-\code{-{}-setup} & open the setup screen with the \code{-{}-fleet} file loaded \\
+\code{-{}-fleet FILE} & fleet file; without it, \code{-{}-mode fleet} opens the Plan page in the browser \\
+\code{-{}-setup} & open the Plan page with the \code{-{}-fleet} file loaded, without computing it yet \\
+\code{-{}-port N}, \code{-{}-no-browser} & port of the local web server (default 8000); only print the address \\
 \code{-{}-headless} & run a mission or fleet without graphics, as fast as the computer can \\
 \code{-{}-telemetry FILE} & record a flight-data CSV (fleets: one per drone) \\
 \code{-{}-log FILE} & where a fleet's position log is saved; its motor log goes next to it \\
@@ -151,9 +152,8 @@ Q/A, W/S, E/D, R/F (RAW) & motor 1--4 up/down; Space/Shift all motors; H hover; 
 W/S/A/D, Q/E, Space/Shift (stabilised) & move or tilt; turn; climb/descend \\
 C; G; P; +/\(-\); Backspace; Esc & camera; ground grid; pause; time scale; reset; quit \\
 F1; Tab; [ ] or , . & tuning panel; select parameter; adjust \\
-N; V (fleet) & next drone; whole-fleet camera or follow the selected drone \\
-Left/right (fleet playback) & skip 10\,s back or forward \\
-Tab, up/down; left/right; Enter (setup screen) & move between fields; change a choice; press a button \\
+N; V; C (fleet, browser) & next drone; whole-fleet camera or follow the selected drone; chase it \\
+Space; left/right (fleet, browser) & play or pause; skip 10\,s back or forward \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -163,9 +163,10 @@ Tab, up/down; left/right; Enter (setup screen) & move between fields; change a c
 Every figure and every measured number in this report is produced by one script, which runs the
 simulator with fixed random seeds:
 \begin{lstlisting}[language=bash]
-.venv/Scripts/python docs/report/figures/make_figures.py      # all figures + results.tex
+.venv/bin/python docs/report/figures/make_figures.py          # all figures + results.tex
 cd docs/report && latexmk -pdf main.tex                       # this document
-.venv/Scripts/python -m pytest                                # the 447 tests
+.venv/bin/python -m pytest                                    # the 445 tests
 \end{lstlisting}
+On Windows, the interpreter is \code{.venv/Scripts/python}. The screenshots were taken separately from the running programs.
 The script writes each figure as a PDF and the numbers quoted in the text as LaTeX macros in
 \code{figures/results.tex}, so the prose cannot drift from the simulator's actual behaviour.

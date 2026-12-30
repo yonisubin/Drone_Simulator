@@ -996,8 +996,8 @@ FORMATS = {
     "fleet_time": "{:.0f}", "fleet_min_separation": "{:.2f}", "fleet_slot_error_max": "{:.2f}",
     "fleet_slot_error_rms": "{:.2f}", "fleet_survey_coverage": "{:.0f}", "fleet_marker_found_time": "{:.0f}",
     "fleet_patrol_laps": "{:.0f}", "fleet_relay_link": "{:.0f}", "fleet_landing_error_max": "{:.2f}",
-    "fleet_transit_time": "{:.0f}", "cost_one_drone": "{:.2f}", "cost_eight_drones": "{:.2f}",
-    "speed_one_drone": "{:.1f}", "speed_eight_drones": "{:.1f}", "cost_fifty_drones": "{:.1f}",
+    "fleet_transit_time": "{:.0f}", "cost_one_drone": "{:.4f}", "cost_eight_drones": "{:.3f}",
+    "speed_one_drone": "{:.0f}", "speed_eight_drones": "{:.0f}", "cost_fifty_drones": "{:.2f}",
     "crossing_min_distance": "{:.0f}", "crossing_closest": "{:.2f}", "crossing_time": "{:.0f}",
     "crossing_dodges": "{:.0f}", "crossing_extra_time": "{:.1f}", "crossing_extra_distance": "{:.1f}",
     "crossing_worst_delay": "{:.1f}", "crowd_loose_closest": "{:.2f}", "crowd_tight_closest": "{:.2f}",
@@ -1010,8 +1010,8 @@ FORMATS = {
     "tracking_distance": "{:.1f}", "tracking_closest": "{:.2f}",
     "targets_circle_mean": "{:.2f}", "targets_circle_max": "{:.2f}", "targets_pair_height": "{:.1f}",
     "targets_pair_together": "{:.0f}", "targets_hide_spent": "{:.0f}", "targets_hide_followed": "{:.0f}",
-    "cost_fifty_positions": "{:.1f}", "open_loop_drift": "{:.1f}",
-    "speed_fifty_drones": "{:.2f}", "fifty_drones_wait": "{:.0f}",
+    "cost_fifty_positions": "{:.2f}", "open_loop_drift": "{:.1f}",
+    "speed_fifty_drones": "{:.1f}", "fifty_drones_wait": "{:.1f}",
 }
 
 

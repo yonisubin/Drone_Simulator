@@ -7,7 +7,7 @@ It also covers fleets without a formation, in which every drone follows a script
 each other by radio (\cref{sec:fleet-scripts,sec:fleet-avoidance}).
 
 Everything about a fleet is decided before take-off, in a fleet file (\cref{app:fleets}) or on the
-setup screen (\cref{sec:fleet-setup}). The flight is computed first and
+Plan page (\cref{sec:fleet-setup}). The flight is computed first and
 watched afterwards, whatever the number of drones (\cref{sec:fleet-precompute}). The roles are deliberately limited to observation and
 communication tasks: surveying, searching for markers, following one that moves, patrolling and relaying radio.
 None of them is a weapon.
@@ -491,32 +491,32 @@ schedule. It also ignores how much charge a drone has left.
 \end{decision}
 
 % ==================================================================================================
-\section{Fleet files and the setup screen}\label{sec:fleet-setup}
+\section{Fleet files and the Plan page}\label{sec:fleet-setup}
 
 A fleet file holds the formation, the deployment point, the weather, the markers, any failures, and a name, a pad and
 a role for each drone. It is checked completely before anything flies. Unknown names, pads too
 close together, or a relay with nobody to wait for produce a message that says what is wrong and in
 which drone. \Cref{app:fleets} explains the format.
 
-The same settings can be edited in the 3D window before the flight (\cref{fig:shot-setup}). The
-screen shows the fleet's settings, those of one drone at a time, and a map with the pads, the formation
+The same settings can be edited in the browser (\cref{fig:shot-setup}). A small web server, which only accepts
+connections from the same computer, serves two pages, Plan and Watch. The Plan page
+shows the fleet's settings, those of one drone at a time, and a map with the pads, the formation
 at the deployment point and the work areas. Every change is checked immediately. While something is
-invalid, the start button is disabled and the reason is shown. Starting computes the flight and then plays it
-back (\cref{sec:fleet-precompute}). Fleets can be loaded from and
-saved to files, so the screen and the files are interchangeable.
+invalid, the start button is disabled and the reason is shown. Starting computes the flight and then opens it on the Watch
+page (\cref{sec:fleet-precompute}). Fleets can be opened from and
+saved to files, so the page and the files are interchangeable.
 
 \begin{figure}[ht]
 \centering
 \includegraphics[width=0.92\linewidth]{shot_setup}
-\caption[Fleet setup screen]{The setup screen with the demonstration fleet loaded.}
+\caption[Planning a fleet in the browser]{The Plan page with the demonstration fleet opened.}
 \label{fig:shot-setup}
 \end{figure}
 
-\begin{decision}{The form's logic knows nothing about graphics}
-The rows, editing rules, validation, loading and saving live in a module without any graphics
-imports, and the 3D layer only draws the rows and passes on keys and clicks. The behaviour of the
-screen can therefore be tested like any other code, and the form cannot accept a fleet that the file
-loader would reject, because both use the same validation.
+\begin{decision}{The page does not check anything itself}
+The page sends what was typed to Python, which turns it into a fleet with the same code that loads fleet files, and returns either
+the map or the reason why not. The form therefore cannot accept a fleet that the file
+loader would reject, a new role appears in it by itself, and its behaviour can be tested like any other code.
 \end{decision}
 
 % ==================================================================================================
@@ -550,20 +550,19 @@ the gust seed. The tests require both stages to agree to the last digit, with gu
 battery and a collision.
 \end{decision}
 
-Both stages can run from the command line or behind a progress screen in the 3D window. The window
-computes for \(0.1\unit{s}\) per drawn frame, so it keeps responding: the flight can be cancelled, or
-ended early to watch the part that is finished.
+Both stages can run from the command line or from the browser. There the server computes in short slices while the page shows the
+progress, so the flight can be cancelled, or ended early to watch the part that is finished.
 
-\paragraph{Playback.} The viewer shows the position log with the same display as a single drone's flight, but
-nothing is simulated. For each frame, playback looks up the two samples around the current moment and interpolates
+\paragraph{Playback.} The Watch page draws the position log with three.js \cite{threejs}. Nothing is simulated, and once the
+flight is loaded the server has nothing left to do. For each frame, playback looks up the two samples around the current moment and interpolates
 between them, with attitudes interpolated as quaternions (\cref{ch:tooling}). The work per frame is the same at
-every playback speed, and skipping forward or back is immediate. With more than eight drones, each is
-drawn as one simple shape and only the selected one is labelled (\cref{fig:shot-crowd}).
+every playback speed, and skipping forward or back is immediate. With more than eight drones, only the
+selected one is labelled, and the drones in each phase are counted (\cref{fig:shot-crowd}).
 
 \begin{figure}[ht]
 \centering
 \includegraphics[width=0.92\linewidth]{shot_crowd}
-\caption[Fifty drones, computed in advance]{Playback of a flight with 50 drones that was computed in advance. The
-panel at the top right counts the drones in each phase and lists those around the selected one.}
+\caption[Fifty drones, computed in advance]{The Watch page with a flight of 50 drones, at the end of the flight in formation. The
+triangles on the ground are the patrols they are about to fly.}
 \label{fig:shot-crowd}
 \end{figure}

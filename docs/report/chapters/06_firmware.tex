@@ -6,6 +6,9 @@ updates its \emph{estimate} of the vehicle state from the readings (\cref{sec:fw
 runs the \emph{controller}, which turns the pilot's setpoint and the estimate into motor commands
 (\cref{sec:fw-cascade,sec:fw-mixer}). It never accesses the true state.
 
+It is written in C++17 in the style of embedded code: all storage has a fixed size, and there is no heap, no exception and no
+clock of its own. Python configures it and calls it once per control tick.
+
 % ==================================================================================================
 \section{State estimation}\label{sec:fw-estimator}
 

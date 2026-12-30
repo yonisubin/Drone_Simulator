@@ -39,8 +39,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--mission", type=Path,
                    help="mission file, .yaml or .py (required for --mode mission)")
     p.add_argument("--fleet", type=Path, metavar="YAML",
-                   help="fleet file for --mode fleet (without it, the setup screen opens)")
-    p.add_argument("--setup", action="store_true", help="open the setup screen with --fleet loaded")
+                   help="fleet file for --mode fleet (without it, the Plan page opens in the browser)")
+    p.add_argument("--setup", action="store_true", help="open the Plan page with --fleet loaded, without computing it yet")
     p.add_argument("--log", type=Path, metavar="NPZ",
                    help="where a fleet's positions are saved for replay (default: fleetlog_<fleet>.npz); "
                         "its motor log goes next to it, with _motors in the name")

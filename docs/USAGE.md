@@ -2,11 +2,11 @@
 
 Every way to run the simulator, with the command, the keys and the files it reads and writes. For how it works inside, see [DESIGN.md](DESIGN.md).
 
-Commands are written for Windows and run from the project folder. On Linux or macOS, replace `.venv/Scripts/python` with `.venv/bin/python`. Installation is in the [README](../README.md#setup).
+Run all commands from the project folder with the virtual environment active: `source .venv/bin/activate` on Linux and macOS, `.venv\Scripts\Activate.ps1` on Windows. Installation is in the [README](../README.md#setup).
 
 ## Which one do I want?
 
-| I want to... | Run `.venv/Scripts/python main.py` with | Section |
+| I want to... | Run `python main.py` with | Section |
 |---|---|---|
 | Check that it works | (nothing) | |
 | Fly a drone from the keyboard | `--mode manual --flight-mode position` | [1](#1-fly-it-yourself) |
@@ -39,7 +39,7 @@ The landscape is scenery. The ground is flat and clear for 100 m around the star
 ## 1. Fly it yourself
 
 ```bash
-.venv/Scripts/python main.py --mode manual --flight-mode position
+python main.py --mode manual --flight-mode position
 ```
 
 `--flight-mode` is `raw` (the default), `angle` or `position`. Press **X** to arm. Then press **M** to cycle through the flight modes:
@@ -76,8 +76,8 @@ The stabilized modes wait about 2 s after arming for the GPS "home" fix before t
 ## 2. Scripted missions
 
 ```bash
-.venv/Scripts/python main.py --mode mission --mission missions/demo.yaml             # watch in 3D
-.venv/Scripts/python main.py --mode mission --mission missions/demo.yaml --headless  # fast, no window
+python main.py --mode mission --mission missions/demo.yaml             # watch in 3D
+python main.py --mode mission --mission missions/demo.yaml --headless  # fast, no window
 ```
 
 Three examples are included: `demo.yaml` uses every step type, `windy_survey.yaml` flies in strong wind at 1500 m, and `square.py` is written in Python. A headless run prints each step and the outcome.
@@ -107,7 +107,7 @@ There are two ways to fly a fleet. In both, everything is decided before take-of
 
 | Command | What happens |
 |---|---|
-| `.venv/Scripts/python main.py --mode fleet` | Opens the Plan page in your browser |
+| `python main.py --mode fleet` | Opens the Plan page in your browser |
 | `... --fleet fleets/survey_demo.yaml --setup` | The same, with that file loaded |
 | `... --fleet fleets/survey_demo.yaml` | Computes the flight, then shows it |
 | `... --fleet fleets/crossing_scripts.yaml` | The same for five drones with a script each, whose paths cross |
@@ -116,7 +116,7 @@ There are two ways to fly a fleet. In both, everything is decided before take-of
 | `... --fleet fleets/targets_demo.yaml` | One drone circles a tent, one stays between two hikers, one follows a hiker who hides |
 | `... --fleet fleets/survey_demo.yaml --headless` | Computes the flight without the browser and saves it for later |
 
-(`...` stands for `.venv/Scripts/python main.py --mode fleet`.)
+(`...` stands for `python main.py --mode fleet`.)
 
 The page is served by `main.py` on your own computer, and only to it. Leave the program running while you use the page, and stop it with `Ctrl+C`. It works without an internet connection.
 
@@ -166,25 +166,25 @@ The computing has two stages, and each saves a file in the current folder (repla
 `--log FILE` picks another name for the second; the first gets the same name plus `_motors`. Watch a flight again at any time:
 
 ```bash
-.venv/Scripts/python main.py --mode replay --replay fleetlog_survey_demo.npz
+python main.py --mode replay --replay fleetlog_survey_demo.npz
 ```
 
 Stage 2 runs by itself, but it is also a separate script. This turns a motor log into positions:
 
 ```bash
-.venv/Scripts/python motors_to_positions.py fleetlog_survey_demo_motors.npz
+python motors_to_positions.py fleetlog_survey_demo_motors.npz
 ```
 
 This prints where every drone was, and its motor power, 30 and 62.5 seconds into the flight:
 
 ```bash
-.venv/Scripts/python motors_to_positions.py fleetlog_survey_demo.npz --at 30 62.5
+python motors_to_positions.py fleetlog_survey_demo.npz --at 30 62.5
 ```
 
 This writes a table with every drone at every whole second, for a spreadsheet:
 
 ```bash
-.venv/Scripts/python motors_to_positions.py fleetlog_survey_demo.npz --csv positions.csv
+python motors_to_positions.py fleetlog_survey_demo.npz --csv positions.csv
 ```
 
 `--at` and `--csv` accept either log, but with the motor log they compute the positions first. `--out FILE` picks where the positions are saved.
@@ -388,11 +388,11 @@ There are two kinds of recording to watch (fleets also keep a [motor log](#the-t
 Add `--telemetry flight.csv` to record a manual, mission or fleet flight. It is written when you close the window, or for fleets as soon as the flight is computed. Fleets write one file per drone, such as `flight_A1.csv`. If you restart a flight with `Backspace`, only the last attempt is recorded.
 
 ```bash
-.venv/Scripts/python main.py --mode replay --replay telemetry_demo.csv
+python main.py --mode replay --replay telemetry_demo.csv
 ```
 
 ```bash
-.venv/Scripts/python plot_flight.py telemetry_demo.csv --show
+python plot_flight.py telemetry_demo.csv --show
 ```
 
 The plot is saved next to the CSV as a PNG; `--out FILE` picks another name and `--show` also opens it. It compares the true flight (solid) with the flight controller's estimate (dashed) and its target (dotted).

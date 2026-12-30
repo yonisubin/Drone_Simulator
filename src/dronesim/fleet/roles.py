@@ -2,7 +2,7 @@
 
 A role turns its parameters into mission steps and keeps score of its own task. To add one,
 subclass `Role`, set `kind` and `defaults`, and add it to `ROLES`: the config loader and the
-setup screen pick it up from there. `Script` chains places, manoeuvres and the other roles.
+Plan page pick it up from there. `Script` chains places, manoeuvres and the other roles.
 
 A role remembers how far it got, and `steps` only gives what is left to do. So if its drone is lost,
 another one can call `steps` again and carry on (after `leave_off` has noted where it stopped).

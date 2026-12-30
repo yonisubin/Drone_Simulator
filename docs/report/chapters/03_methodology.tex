@@ -60,9 +60,13 @@ that every later stage could also be checked by eye.
 \end{table}
 
 Fleets were added afterwards in the same way: first the lockstep simulation and the speed it
-needed, then formations and the coordinator, then the roles and the setup screen,
+needed, then formations and the coordinator, then the roles and a screen for planning them,
 and finally individual scripts and collision avoidance (\cref{ch:fleets}). The avoidance was tuned on a fast
 simplified model with many random crowds and then confirmed in the full simulation.
+
+The whole system was first written in Python. Once it worked, the firmware and then the physics were rewritten in C++,
+and the fleets moved from the 3D window to the browser. Before each rewrite, the answers of the Python version were recorded;
+the tests still compare the C++ with them (\cref{sec:method-tests}).
 
 \section{Test-driven verification}\label{sec:method-tests}
 
@@ -82,29 +86,38 @@ Tests that fly the full closed loop for many simulated seconds are slower than u
 marked as ``flight'' tests, so that a fast subset can run during development and the
 complete suite before each commit (\cref{sec:res-performance}).
 
+The rewrites in C++ needed a second kind of test. Here the implementation \emph{is} the subject: the new code must do what the old
+code did. Two files hold what the Python firmware and the Python physics answered to the same inputs, and the C++
+must repeat it to within rounding. The physical tests ran unchanged against both versions.
+
 \section{Visual verification}\label{sec:method-visual}
 
 Unit tests cannot check that a rendered scene looks right. The viewer therefore accepts scripted
 key presses with timestamps and can save a screenshot and exit after a given time. This allowed
 visual checks --- that the front of the 3D model points forward, that propellers are coloured by
 spin direction, that the wind arrow points downwind, that a flip renders mid-rotation --- to be
-performed and repeated without a human at the keyboard.
+performed and repeated without a human at the keyboard. The fleet pages are checked in the same way with an automated browser.
 
 \section{Tools and environment}\label{sec:method-tools}
 
-The simulator is written in Python 3, using NumPy \cite{harris2020numpy} for vector mathematics,
+The firmware and the physics are written in C++17 and made available to Python with pybind11 \cite{pybind11}. Missions,
+fleets, tools and user interfaces are written in Python 3, using NumPy \cite{harris2020numpy} for arrays,
 PyYAML for configuration and mission files, Ursina \cite{ursina} on the Panda3D engine
-\cite{panda3d} for 3D graphics and input, Matplotlib \cite{hunter2007matplotlib} for plots, and
-pytest for testing. Python was chosen for readability and iteration speed, at the cost of raw
-performance; \cref{sec:res-performance} shows that the cost is affordable at the chosen rates.
+\cite{panda3d} for the 3D window and keyboard input, Matplotlib \cite{hunter2007matplotlib} for plots, and
+pytest for testing. Fleets are shown in the browser with three.js \cite{threejs}, served by the web server in Python's standard library.
 
-\begin{decision}{Python rather than C++}
-A compiled language would run the physics far faster and would be closer to real firmware, but
-the purpose of this project is to make the physics and control understandable and easy to modify.
-The full stack nevertheless runs comfortably in real time for one drone
-(\cref{sec:res-performance}). The firmware layer was written in a restricted style
---- no rendering, no wall-clock time, plain arithmetic on small arrays --- so that it could be
-ported to C for a real microcontroller.
+\begin{decision}{C++ where it matters, Python everywhere else}
+The first version was all Python, because that made the physics and control quick to write and easy to change. Two parts
+were later moved to C++ for different reasons. The \emph{firmware} was moved for realism: C++ is what a flight-control
+microcontroller runs. It uses no heap memory, exceptions or operating-system services, so that it could be
+compiled for one, although this has not been done yet. The \emph{physics} was moved purely for speed (\cref{sec:res-performance}).
+The rest runs rarely enough that Python costs little, and there it is still quicker to change.
+\end{decision}
+
+\begin{decision}{Physics in C++ rather than Rust}
+Rust would be about as fast. It would also have added a second compiled language with its own build tools, and either a second copy of
+the vector and quaternion code or a bridge to the firmware's. In C++ the physics shares the firmware's compiler and its mathematics header. Rust's
+main advantage, memory safety, matters little in a few hundred lines of arithmetic on fixed-size vectors.
 \end{decision}
 
 All randomness (gusts, sensor noise and sensor biases) is drawn from seeded generators configured

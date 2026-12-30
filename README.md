@@ -15,26 +15,57 @@ The flight controller sees only noisy simulated sensors (gyro, accelerometer, ba
 
 ## Setup
 
-You need Python 3.11 or newer and a C++ compiler, because the installation compiles the firmware and the physics:
-- Windows: [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++".
-- macOS: `xcode-select --install`. Linux: `g++` and the Python headers, such as `apt install g++ python3-dev`.
+You need Python 3.11 or newer, git and a C++ compiler, because the installation compiles the firmware and the physics.
+
+**1. Install the tools**
+
+| System | How |
+|---|---|
+| Ubuntu 24.04, Debian 12 or newer | `sudo apt install git g++ python3-dev python3-venv` |
+| Fedora | `sudo dnf install git gcc-c++ python3-devel` |
+| Arch | `sudo pacman -S git gcc python` |
+| macOS | `xcode-select --install`, and Python from [python.org](https://www.python.org/downloads/) |
+| Windows | [git](https://git-scm.com), [Python](https://www.python.org/downloads/) and the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" |
+
+Check the version with `python3 --version`. Ubuntu 22.04 comes with 3.10, which is too old.
+
+**2. Download and install** (about a minute)
+
+Linux and macOS:
 
 ```bash
-python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[viz,plot,dev]"     # Windows (use .venv/bin/python elsewhere)
+git clone -b web-fleet https://github.com/yonisubin/Drone_Simulator.git
+cd Drone_Simulator
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[viz,plot,dev]"
 ```
 
-Run the second line again after changing any `.cpp` or `.hpp` file.
+Windows (PowerShell):
+
+```powershell
+git clone -b web-fleet https://github.com/yonisubin/Drone_Simulator.git
+cd Drone_Simulator
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -e ".[viz,plot,dev]"
+```
+
+`-b web-fleet` picks the branch with the C++ firmware and the browser app; `main` doesn't have them yet.
+
+**In every new terminal**, go to the project folder and run the activate line again before using the commands below.
+
+**To update:** `git pull`, then the `pip install` line again. Also run that line after changing any `.cpp` or `.hpp` file.
 
 ## Quick start
 
 ```bash
-.venv/Scripts/python main.py --mode manual --flight-mode position                # fly it: X arms, Space climbs, W/A/S/D move
-.venv/Scripts/python main.py --mode mission --mission missions/demo.yaml         # watch a scripted flight
-.venv/Scripts/python main.py --mode fleet                                        # plan a fleet in the browser, then watch it
-.venv/Scripts/python main.py --mode fleet --fleet fleets/crossing_scripts.yaml   # five drones, five scripts, avoiding each other
-.venv/Scripts/python main.py --mode fleet --fleet fleets/takeover_demo.yaml      # two drones fail, the others finish their tasks
-.venv/Scripts/python main.py --mode fleet --fleet fleets/targets_demo.yaml       # circling, following two targets, one that hides
+python main.py --mode manual --flight-mode position                # fly it: X arms, Space climbs, W/A/S/D move
+python main.py --mode mission --mission missions/demo.yaml         # watch a scripted flight
+python main.py --mode fleet                                        # plan a fleet in the browser, then watch it (Ctrl+C in the terminal stops it)
+python main.py --mode fleet --fleet fleets/crossing_scripts.yaml   # five drones, five scripts, avoiding each other
+python main.py --mode fleet --fleet fleets/takeover_demo.yaml      # two drones fail, the others finish their tasks
+python main.py --mode fleet --fleet fleets/targets_demo.yaml       # circling, following two targets, one that hides
 ```
 
 **[docs/USAGE.md](docs/USAGE.md) is the full guide:** every mode, key, option and file format.
@@ -42,8 +73,8 @@ Run the second line again after changing any `.cpp` or `.hpp` file.
 ## Tests
 
 ```bash
-.venv/Scripts/python -m pytest                    # everything (under a minute)
-.venv/Scripts/python -m pytest -m "not flight"    # skip the closed-loop flights (a few seconds)
+python -m pytest                   # everything (under a minute)
+python -m pytest -m "not flight"   # skip the closed-loop flights (a few seconds)
 ```
 
 ## Further reading

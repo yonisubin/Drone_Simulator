@@ -16,7 +16,7 @@ altitude and wind shape the flight. \Cref{tab:objectives} relates the outcome to
 O1 Physics & 6-DOF rigid body, motors, ISA atmosphere, sheared and turbulent wind, drag, ground effect,
              battery and ground contact, each verified against an independent reference
              (\cref{tab:physics-checks}). \\
-O2 Embedded-style control & firmware separated by a hardware boundary; sees only noisy sensors;
+O2 Embedded-style control & C++ firmware separated by a hardware boundary; sees only noisy sensors;
              outputs four motor commands at 500\,Hz. \\
 O3 Manual flight & raw per-motor, self-levelling and position-hold modes, switchable in flight with
              bumpless hand-over. \\
@@ -24,10 +24,10 @@ O4 Scripted manoeuvres & YAML and Python missions with ten step types including 
              execution with telemetry. \\
 O5 Visualisation & real-time 3D viewer with display of internal state, live tuning, plots and
              replay. \\
-O6 Verification & 447 automated tests; hover within \ResHoverZMaxErrCm\unit{cm} vertically; attitude
+O6 Verification & 445 automated tests; hover within \ResHoverZMaxErrCm\unit{cm} vertically; attitude
              step to \ResRollFinalCompensated\(^\circ\) for a \(20^\circ\) command; wind lean within the
              estimator's accuracy of the drag-balance prediction; all example missions completed. \\
-O7 Fleets & any number of drones, computed in advance, under one coordinator; six formations, five roles, scripts with mutual avoidance, takeover of failed drones' tasks, setup screen;
+O7 Fleets & any number of drones, computed in advance, under one coordinator; six formations, five roles, scripts with mutual avoidance, takeover of failed drones' tasks, planned and watched in the browser;
              slots held within \ResFleetSlotErrorMax\unit{m} in the demonstration, closest approach
              \ResFleetMinSeparation\unit{m}; scripted drones told to keep \ResCrossingMinDistance\unit{m} came no closer than \ResCrossingClosest\unit{m}. \\
 \bottomrule
@@ -45,8 +45,8 @@ simulator whose every equation is visible.
 
 Natural extensions, roughly in order of value, are:
 \begin{itemize}
-  \item \textbf{Hardware path.} Port the firmware layer --- already written without dependencies on
-        rendering or wall-clock time --- to C, run it on a microcontroller, and connect it to the
+  \item \textbf{Hardware path.} Compile the firmware --- already C++ without heap memory or operating-system
+        services --- for a microcontroller, and connect it to the
         simulator in a hardware-in-the-loop configuration.
   \item \textbf{Fault tolerance.} Implement a reduced-actuation controller that keeps a quadcopter
         flying after a complete motor failure by giving up yaw control \cite{mueller2014stability}.

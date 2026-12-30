@@ -91,7 +91,9 @@ Saturation priority roll/pitch \(>\) yaw \(>\) collective & uniform scaling & at
 Missions judged on the estimate & judged on truth & a companion computer cannot see the truth \tabularnewline
 Formation separation by plan & reactive avoidance & conflicts removed before take-off; easy to verify \tabularnewline
 Scripted drones avoid each other by radio & central route planner & works for any number of drones, copes with wind and delays; close to optimal in practice \tabularnewline
-Python & C++ & readability and iteration speed; adequate performance \tabularnewline
+Firmware and physics in C++, the rest in Python & all Python, as at first & what a microcontroller runs; about ten times faster; the rest stays quick to change \tabularnewline
+Physics in C++ & Rust & as fast, one compiler, shares the firmware's mathematics \tabularnewline
+Fleets in the browser & 3D window & only watched, never flown by hand; no graphics engine to install \tabularnewline
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -128,9 +130,10 @@ The simulator is deliberately simplified in several respects:
   \item \textbf{Payloads} are idealised: the camera sees a perfect circle whatever the drone's tilt, the
         radio has a fixed range, and markers react to drones by a few fixed
         rules. A camera never confuses two markers. The tracking drone does not try to stay unnoticed.
-  \item \textbf{Performance} is limited by Python (\cref{sec:res-performance}) --- ample for flying one drone
-        interactively, but far from a compiled simulator. Fleets must be computed in advance, on one
-        processor core.
+  \item \textbf{Performance} is now limited by the Python around the control ticks (\cref{sec:res-performance}). Fleets are
+        computed in advance, on one processor core.
+  \item \textbf{The firmware} is written for a microcontroller but has never been compiled for one or run on one, so its speed and
+        memory use there are unknown.
 \end{itemize}
 
 % ==================================================================================================

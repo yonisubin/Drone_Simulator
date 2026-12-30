@@ -1,12 +1,12 @@
 \chapter{Visualisation and Analysis Tools}\label{ch:tooling}
 
 A simulator built for understanding must make its internal state visible. This chapter describes
-the 3D viewer and the tools that record, plot, replay and modify flights.
+the two viewers and the tools that record, plot, replay and modify flights.
 
 % ==================================================================================================
-\section{The 3D viewer}\label{sec:tooling-viewer}
+\section{The viewers}\label{sec:tooling-viewer}
 
-The viewer uses the Ursina engine \cite{ursina}, a Python layer over Panda3D \cite{panda3d}. It
+One drone is flown and shown in a 3D window, fleets are shown in the browser. The window uses the Ursina engine \cite{ursina}, a Python layer over Panda3D \cite{panda3d}. It
 draws a landscape, a height pole marked every \(5\unit{m}\), the vehicle, its ground shadow,
 a trail of its recent path and an arrow showing the wind at the vehicle. The 3D model is built from
 the same configuration as the physics: arm angles, motor positions and spin directions come from
@@ -40,10 +40,17 @@ motor's commanded speed (faint) and actual speed (bright), making the motor lag 
 \paragraph{Time control.} Pause, slow motion (down to \(1/16\)) and fast-forward (up to
 \(8\times\)) act on the simulation accumulator (\cref{sec:arch-loop}), so the physics is unaffected.
 
-\paragraph{Fleet view.} For a fleet the viewer draws every drone in its own colour with a name label
-and trail, and paints the pads, work areas and markers on the ground. The camera frames the whole
-group or follows one drone. A panel lists each drone's phase and its role's progress, together with
-the speed the simulation actually achieves relative to real time.
+\paragraph{Fleets in the browser.} The Watch page draws every drone in its own colour with a name label
+and trail, and the pads, work areas and markers on the ground. The camera frames the whole
+group, follows one drone or chases it from behind. A panel lists each drone's phase and its role's progress, with the height, speed, wind and
+motor power of the selected drone. A slider moves through the flight and marks the losses. three.js accepts any axis as up, so
+physical coordinates are used unchanged. Distant drones are drawn enlarged, since they would otherwise be invisible; this can be switched off.
+
+\begin{decision}{Fleets in the browser, one drone in a window}
+A fleet is only watched, never flown by hand, so nothing has to react within a frame: the browser needs one file with the
+positions, and the page works on any computer without a graphics engine being installed. Flying with the keyboard does need the simulation and
+the display in one program, so the window was kept for that.
+\end{decision}
 
 % ==================================================================================================
 \section{Live tuning and fault injection}\label{sec:tooling-tuning}

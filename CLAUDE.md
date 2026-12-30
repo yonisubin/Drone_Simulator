@@ -15,11 +15,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 The project is built in stages, following the plan in `docs/PLAN.md`.
 - All stages 0–8 are done. Stage 8 added: telemetry plots, telemetry recording from the viewer, the F1 live-tuning panel, replay, motor-failure injection, ground effect, and an optional battery model.
 - Deliberately not done: gamepad input (untestable here).
-- `docs/report/` was written before the firmware and the physics moved to C++ and the fleets to the browser; its text still describes the Python version.
 - `docs/USAGE.md` is the user-facing guide to every mode, key, option and file format. Keep it in sync when adding any of them; a test checks that it names every command-line option. `README.md` only introduces the project and links there.
 - `docs/report/` holds the LaTeX project report; the built copy is `docs/Drone_Sim_Report.pdf`.
   - Every figure and every measured number in it comes from `docs/report/figures/make_figures.py`, which writes the PDFs plus `results.tex`: `\Res...` macros used in the prose. Never type a measured number into the `.tex` by hand.
   - Regenerate one figure with `python docs/report/figures/make_figures.py circle`, or only the macros with `... none`. Then run `cd docs/report && latexmk -pdf main.tex`, using MiKTeX with biber.
+  - The screenshots (`shot_*.png`) are not made by the script. `shot_setup`, `shot_fleet` and `shot_crowd` show the browser pages (Playwright, 1280x720 at scale 1.5).
   - `siunitx` is broken on this MiKTeX, so use the report's `\unit{}` macro.
   - On Linux: `apt-get install --no-install-recommends texlive-latex-extra texlive-pictures texlive-bibtex-extra texlive-fonts-recommended texlive-science lmodern latexmk biber`, then `latexmk -pdf main.tex` as above.
   - `make_figures.py crowds` flies random crowds on 4 processes (about 15 s). Rerun it after changing the avoidance; `docs/DESIGN.md` and `docs/USAGE.md` quote its numbers too.
@@ -33,7 +33,7 @@ The project is built in stages, following the plan in `docs/PLAN.md`.
 
 ## Commands
 
-Windows. Use the venv in `.venv/`.
+Use the venv in `.venv/`. The commands are written for Windows; on Linux and macOS the interpreter is `.venv/bin/python`. `README.md` and `docs/USAGE.md` assume an activated venv instead (`python main.py ...`), so that they fit every system.
 
 ```bash
 python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"   # setup; compiles the firmware and the physics (needs a C++ compiler). Repeat after every C++ change
@@ -93,7 +93,7 @@ There are three layers, mirroring real hardware. `hal.py` defines what crosses b
 The simulation loop (`sim.py`):
 - Physics steps at `sim.physics_hz` (1 kHz). Every `firmware_divider` steps, the sensors are sampled and handed to the `CommandSource`. That source implements `tick(t, dt, sensors) -> commands` and `reset()`. Its commands are clamped and held until the next control tick.
 - `Simulation.advance(real_dt)` is the viewer's entry point. It uses an accumulator capped at `MAX_FRAME_TIME`, scaled by `time_scale`, and does nothing while `paused`.
-- `run_for(seconds)` is the headless entry point. With the full flight stack one drone costs roughly 0.005 s of wall time per sim second at 1000/500 Hz and 0.004 s at the fleet rates of 500/250 Hz (Linux container; slower on the Windows PC).
+- `run_for(seconds)` is the headless entry point. With the full flight stack one drone costs roughly 0.002 to 0.005 s of wall time per sim second at 1000/500 Hz and 0.004 s at the fleet rates of 500/250 Hz (Linux container; slower on the Windows PC).
 - Everything that advances time does so through `run(ticks)`, which goes to C++ for all physics ticks up to the next control tick (fleets: or the next collision check or observation). Don't add Python work per physics tick: fleets depend on that speed.
 
 Command sources:

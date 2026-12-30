@@ -7,7 +7,7 @@ simulator run made by the figure-generation script or from an assertion in the t
 % ==================================================================================================
 \section{Test strategy and inventory}\label{sec:res-strategy}
 
-The suite contains 447 automated tests (\cref{tab:tests}), 55 of which fly the full closed loop for
+The suite contains 445 automated tests (\cref{tab:tests}), 55 of which fly the full closed loop for
 many simulated seconds and are marked as ``flight'' tests. As described in
 \cref{sec:method-tests}, tests assert physically meaningful outcomes against independent
 references, so that they validate the \emph{model} rather than restating the implementation.
@@ -24,7 +24,7 @@ references, so that they validate the \emph{model} rather than restating the imp
 \code{test\_motor} & 16 & first-order lag; clamping; hover thrust; torque signs on every axis; tipping and yaw \\
 \code{test\_environment} & 22 & ISA tables; hover vs.\ altitude; gravity; drag; terminal velocity; wind shear; gust statistics; same gusts after a restart \\
 \code{test\_faults\_battery\_ground\_effect} & 11 & ground effect; motor health; battery voltage and drain; fault compensation \\
-\code{test\_sim} & 7 & control rate; command hold; accumulator; time scale, pause, frame cap; reset \\
+\code{test\_sim} & 9 & control rate; command hold; many ticks at once equal to single ones; accumulator; time scale, pause, frame cap; reset \\
 \code{test\_transforms} & 4 & physics-to-viewer coordinate conversion \\
 \code{test\_keyboard} & 10 & raw keyboard control; take-off and open-loop instability through the full simulation \\
 \code{test\_pid} & 6 & proportional, integral clamp, anti-windup, derivative on measurement, filtering \\
@@ -38,12 +38,14 @@ references, so that they validate the \emph{model} rather than restating the imp
 \code{test\_fleet\_simulation} & 5 & pads and shared clock; shared gusts, independent sensors; collisions; reset; pause \\
 \code{test\_avoidance} & 36 & avoidance geometry, right of way, script validation; crossing scripts flown with their distance kept \\
 \code{test\_takeover} & 41 & failures, and markers that walk, run and hide; following several targets; circling; tasks continued where they stopped; choice of the next drone; whole fleets with failures and tracking \\
-\code{test\_fleet\_setup} & 47 & setup form: editing, validation, nonsense input, loading, saving \\
-\code{test\_flight\_log} & 15 & motor logs and the exact repeat of a flight from them; position logs, playback accuracy, stopping early; tall stacks of layers \\
-\code{test\_terrain} & 10 & scenery flat and clear where drones fly; seamless ground texture \\
-\code{test\_viz\_smoke} & 7 & viewer modules import; scripted keys; pilot interfaces \\
+\code{test\_web} & 47 & form, validation, saving, computing; other web sites refused; same playback as in Python \\
+\code{test\_firmware\_reference} & 3 & C++ firmware does what the Python firmware did \\
+\code{test\_physics\_reference} & 5 & C++ physics does what the Python physics did \\
+\code{test\_flight\_log} & 13 & exact repeat of a flight from its motor log; playback accuracy; stopping early \\
+\code{test\_terrain} & 4 & scenery flat and clear where drones fly; seamless ground texture \\
+\code{test\_viz\_smoke} & 5 & viewer modules import; scripted keys; pilot interfaces \\
 \midrule
-\textbf{Total} & \textbf{447} & \\
+\textbf{Total} & \textbf{445} & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -270,13 +272,13 @@ Beyond this demonstration, the tests verify that
 drones hold their slots within \(1\unit{m}\) in a \(4\unit{m/s}\) wind with gusts, that losing a
 drone does not stall the others, and that two drones steered into each other both fall. The
 fleet of eight drones in a box also completes its mission (\cref{fig:shot-fleet}), and so does
-one of 50 drones (\cref{fig:shot-crowd}). All 50 flew their patrols and landed, and no two came closer than \(3.5\unit{m}\).
+one of 50 drones (\cref{fig:shot-crowd}). All 50 flew their patrols and landed without a collision.
 
 \begin{figure}[ht]
 \centering
 \includegraphics[width=0.92\linewidth]{shot_fleet}
-\caption[Eight drones in formation]{Eight drones flying in a box towards their work areas. The panel at the top right
-shows what each drone is doing.}
+\caption[Eight drones in formation]{The Watch page: eight drones flying in a box towards their work areas. The panel on the right
+shows what each drone is doing, and the details of the selected one.}
 \label{fig:shot-fleet}
 \end{figure}
 
@@ -413,8 +415,8 @@ checked for: correct orientation and colouring of the model (front arms red, cou
 rotors orange, clockwise rotors blue, matching \cref{fig:frame}); the wind arrow pointing downwind;
 the trail and ground shadow; motor bars responding to commands with the expected lag; correct
 display of crashes and landings; the tuning panel; and missions and replays rendering mid-manoeuvre
-(\cref{fig:shot-raw,fig:shots-mission,fig:shot-tuning}). The fleet view and the setup screen were checked
-the same way (\cref{fig:shot-setup,fig:shot-fleet}). These checks found two defects that no
+(\cref{fig:shot-raw,fig:shots-mission,fig:shot-tuning}). The browser pages were checked
+the same way with an automated browser (\cref{fig:shot-setup,fig:shot-fleet}). These checks found two defects that no
 unit test could have: a height pole placed exactly at the take-off point, which hid the vehicle, and
 an apparently missing ground shadow, which turned out to be correct behaviour --- the chase camera's
 vertical field of view simply does not include the ground beneath a vehicle more than about two
@@ -433,7 +435,7 @@ version of the report was built; other computers will differ.
 \begin{tabularx}{\linewidth}{@{}X l r r@{}}
 \toprule
 \textbf{Case} & \textbf{Physics / control rate} & \textbf{Wall time per simulated second} & \textbf{Speed} \\ \midrule
-One drone, hovering & 1000 / 500\,Hz & \ResCostOneDrone\unit{s} & \ResSpeedOneDrone\(\times\) \\
+One drone, hovering, no mission & 1000 / 500\,Hz & \ResCostOneDrone\unit{s} & \ResSpeedOneDrone\(\times\) \\
 Eight drones, box formation & 500 / 250\,Hz & \ResCostEightDrones\unit{s} & \ResSpeedEightDrones\(\times\) \\
 Fifty drones, box formation & 500 / 250\,Hz & \ResCostFiftyDrones\unit{s} & \ResSpeedFiftyDrones\(\times\) \\
 Fifty drones, positions from the motor log & 500\,Hz / --- & \ResCostFiftyPositions\unit{s} & \\
@@ -441,15 +443,14 @@ Fifty drones, positions from the motor log & 500\,Hz / --- & \ResCostFiftyPositi
 \end{tabularx}
 \end{table}
 
-Two changes made fleets affordable. Arithmetic on vectors of three and four elements was moved
-from NumPy to plain Python numbers, because for such short vectors NumPy's fixed cost per call
+Three changes made fleets affordable. Arithmetic on short vectors was first moved
+from NumPy to plain Python numbers, because for three or four elements NumPy's fixed cost per call
 exceeds the cost of the arithmetic itself. Fleets also run at half the usual loop rates by default,
-which still leaves a wide margin over the fastest dynamics (\cref{sec:arch-loop}).
+which still leaves a wide margin over the fastest dynamics (\cref{sec:arch-loop}). Finally, the firmware and then the physics moved to
+C++. Moving the physics alone made a fleet of eight about ten times faster, because it is the part that runs most often. What remains is mostly the
+Python around the control ticks, so a single drone without a mission is cheaper than one drone in a fleet even at twice the rates.
 
 Fleets are computed before they are watched (\cref{sec:fleet-precompute}), so this cost is a wait and not
-a limit. Both stages together take about \ResFiftyDronesWait\ minutes for a five-minute flight with 50 drones. The work uses one processor core.
+a limit. Both stages together take about \ResFiftyDronesWait\ minutes for a five-minute flight with 50 drones, and somewhat longer when all of them have tasks. The work uses one processor core.
 
-Before that change, one drone was measured on the development laptop at about \(0.4\unit{s}\) of wall time
-per simulated second; the laptop has not been measured again since. The test suite as it stood before
-the fleet extension took about four and a half minutes there, and about one minute without the closed-loop flights.
 The viewer runs in real time after a few seconds of start-up, during which the landscape is generated.

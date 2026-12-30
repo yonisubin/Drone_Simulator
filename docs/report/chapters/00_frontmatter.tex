@@ -1,8 +1,8 @@
 \chapter*{Abstract}
 \addcontentsline{toc}{chapter}{Abstract}
 
-This report presents \emph{Drone Sim}, a three-dimensional quadcopter simulator written in Python
-in which the aircraft is flown the way an embedded flight controller flies it: by commanding the
+This report presents \emph{Drone Sim}, a three-dimensional quadcopter simulator, with
+flight-control firmware and physics in C++ and everything around them in Python, in which the aircraft is flown the way an embedded flight controller flies it: by commanding the
 speed of four brushless motors several hundred times per second. The simulator couples a
 six-degree-of-freedom rigid-body model integrated with a fourth-order Runge--Kutta scheme at
 \(1\unit{kHz}\) to physically grounded sub-models of the propulsion system (first-order motor
@@ -22,13 +22,13 @@ scripted missions in YAML or Python including acrobatic flips, a 3D viewer, live
 fault injection, telemetry recording, plotting and replay complete the system.
 
 The simulator also flies fleets of any size under one controller, computed in advance and then played
-back. They take off, assemble
+back in a web browser. They take off, assemble
 in one of six formations, fly to a deployment point, split up to survey, search, patrol or relay
 radio, regroup and return to land. Collisions are prevented by the plan itself, through slot spacing
 in formation and separate height layers elsewhere. Alternatively, every drone flies a script of its own, and the
 drones keep a chosen minimum distance by broadcasting their positions and intentions and dodging as little as possible. When one of them fails, the others finish its task.
 
-The work was carried out in nine verified stages, followed by the fleet extension, and is covered by 447 automated tests that check
+The work was carried out in nine verified stages, followed by the fleet extension, and is covered by 445 automated tests that check
 physically meaningful outcomes rather than implementation details. In closed loop with noisy
 sensors the simulated aircraft holds a hover to within \ResHoverZMaxErrCm\unit{cm} vertically,
 tracks a \(20^\circ\) attitude command to \ResRollFinalCompensated\(^\circ\), holds position in a
@@ -50,7 +50,7 @@ report was developed with the assistance of an AI coding assistant (Anthropic's 
 Claude Code), which was used for implementation, testing and drafting documentation under my
 direction; all design choices, results and text were reviewed by me. The open-source projects on
 which this work builds --- NumPy~\cite{harris2020numpy}, Matplotlib~\cite{hunter2007matplotlib},
-Panda3D~\cite{panda3d} and Ursina~\cite{ursina} --- are gratefully acknowledged.
+Panda3D~\cite{panda3d}, Ursina~\cite{ursina}, pybind11~\cite{pybind11} and three.js~\cite{threejs} --- are gratefully acknowledged.
 
 \chapter*{Nomenclature}
 \addcontentsline{toc}{chapter}{Nomenclature}

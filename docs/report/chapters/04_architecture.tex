@@ -14,13 +14,16 @@ The code is divided into layers that mirror the structure of a real aircraft
         propellers, the battery, the atmosphere and wind, the ground, and the sensor hardware. It is
         the only place in the program where the \emph{true} state of the vehicle exists.
   \item[Firmware] (\code{firmware/}) --- the code that would run on the flight-controller
-        microcontroller: state estimator, PID controllers, mixer and flight-mode logic.
+        microcontroller: state estimator, PID controllers, mixer, flight-mode logic and collision avoidance.
   \item[Control inputs] (\code{control/}) --- whatever is ``flying'' the aircraft: the keyboard
         pilot, the mission runner, the live-tuning panel. They talk to the firmware through
         setpoints, or (in raw mode) directly to the motors.
-  \item[Viewer] (\code{viz/}) --- the 3D window and on-screen display. It reads state for display
-        and never influences the simulation.
+  \item[Viewers] (\code{viz/}, \code{web/}) --- the 3D window for one drone and the browser pages for fleets. They read state for
+        display and never influence the simulation.
 \end{description}
+
+The first two layers are C++, the others Python. The division of labour in time is just as sharp: Python hands control to C++ for all
+physics ticks up to the next control tick, and is only active in between.
 
 The physics and firmware layers meet at a single, deliberately narrow interface defined in
 \code{hal.py} (hardware abstraction layer). Into the firmware flows a \code{SensorReadings} record
@@ -75,7 +78,7 @@ package does not import any physics module at all.
 \end{decision}
 
 Import rules follow from the layering and are respected throughout: physics never imports
-firmware or viewer code; firmware never imports physics; the control inputs never import the
+firmware or viewer code (its C++ shares only the firmware's mathematics header and the format of the sensor readings); firmware never imports physics; the control inputs never import the
 graphics library, so they can be unit-tested without a window.
 
 \begin{decision}{What the firmware believes versus what is true}
@@ -95,13 +98,17 @@ The class \code{Simulation} owns time. It runs two fixed-rate loops nested insid
 on real hardware (\cref{fig:timing}):
 
 \begin{lstlisting}[language=Python]
-def step(self):                                    # one physics tick, dt = 1 ms
-    if self.steps % firmware_divider == 0:         # every 2nd tick -> 500 Hz
-        readings = self.sensors.sample(self.world) # IMU every tick; baro/mag 50 Hz; GPS 10 Hz
-        command = self.source.tick(t, control_dt, readings)
-        self.motor_command = clip(command, 0, 1)   # held until the next control tick
-    self.world.step(self.motor_command)            # gusts, air, drag, motors, rigid body
-    self.steps += 1
+def run(self, ticks):                              # physics ticks, dt = 1 ms
+    end = self.steps + ticks
+    while self.steps < end:
+        since_control = self.steps % firmware_divider
+        if since_control == 0:                     # every 2nd tick -> 500 Hz
+            readings = self.sensors.sample(self.world)  # IMU always; baro/mag 50 Hz; GPS 10 Hz
+            command = self.source.tick(t, control_dt, readings)
+            self.motor_command = clip(command, 0, 1)    # held until the next control tick
+        n = min(firmware_divider - since_control, end - self.steps)
+        self.world.step(self.motor_command, n)     # C++: gusts, air, drag, motors, rigid body
+        self.steps += n
 \end{lstlisting}
 
 \begin{figure}[ht]
@@ -135,8 +142,7 @@ integrator the energy error of a torque-free tumble is of the order of \(10^{-13
 \(20\unit{s}\) (\cref{fig:integrators}).
 
 \paragraph{Why \(500\unit{Hz}\) control?} Hobby and research flight controllers run their inner
-loops between \(0.5\) and \(8\unit{kHz}\). \(500\unit{Hz}\) is realistic and keeps the cost of the
-Python firmware affordable.
+loops between \(0.5\) and \(8\unit{kHz}\). \(500\unit{Hz}\) is realistic and far above the bandwidth of the loops it closes.
 
 \paragraph{Why a fixed step?} Real-time viewing must not change the result. Once per rendered
 frame the viewer calls the simulation's \code{advance} method with the frame's duration; an accumulator converts wall-clock time,
@@ -170,7 +176,7 @@ class CommandSource(Protocol):
 \code{ManualPilot} & keyboard pilot that switches between raw, self-levelling and position-hold modes \\
 \code{MissionRunner} & steps through a scripted mission, steering the firmware or the motors \\
 \code{Coordinator} & not a source itself: supervises one \code{FleetRunner} per drone, a \code{MissionRunner} that also avoids other drones (\cref{ch:fleets}) \\
-\code{ReplaySimulation} & overrides the physics step to play back a recorded flight \\
+\code{ReplaySimulation} & not a source either: overrides the physics step to play back a recorded flight \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -227,30 +233,33 @@ to read stick commands.
 \code{hal.py} & \code{SensorReadings}: the physics--firmware boundary \\
 \code{math3d.py} & quaternions, rotation matrices, Euler conversions \\
 \code{sim.py} & fixed-step loop; \code{CommandSource} protocol \\
-\code{physics/rigid\_body.py} & 6-DOF dynamics, RK4 integration, ground contact, crashes \\
-\code{physics/motor.py}, \code{battery.py} & motors and propellers, fault injection; LiPo battery \\
-\code{physics/environment.py} & ISA atmosphere, gravity, wind and gusts, drag \\
-\code{physics/world.py}, \code{drone.py} & environment + vehicle per tick; ground effect \\
-\code{physics/sensors.py} & gyroscope, accelerometer, barometer, magnetometer, GPS models \\
-\code{firmware/estimator.py} & Mahony attitude filter; per-axis Kalman filters \\
-\code{firmware/pid.py}, \code{mixer.py} & PID controller; control allocation \\
-\code{firmware/flight\_controller.py} & cascaded control, flight states, \code{Setpoint} \\
+\code{physics/rigid\_body.cpp} & 6-DOF dynamics, RK4 integration, ground contact, crashes \\
+\code{physics/drone.cpp} & motors and propellers, fault injection; LiPo battery \\
+\code{physics/environment.cpp} & ISA atmosphere, gravity, wind and gusts, drag \\
+\code{physics/world.cpp} & environment + vehicle per tick \\
+\code{physics/sensor\_suite.cpp} & gyroscope, accelerometer, barometer, magnetometer, GPS models \\
+\code{firmware/estimator.cpp} & Mahony attitude filter; per-axis Kalman filters \\
+\code{firmware/pid.cpp}, \code{mixer.cpp} & PID controller; control allocation \\
+\code{firmware/flight\_controller.cpp} & cascaded control, flight states, \code{Setpoint} \\
+\code{firmware/avoidance.cpp} & collision avoidance between drones \\
+\code{bindings.cpp} (two) & make firmware and physics importable from Python \\
 \code{control/manual.py}, \code{keyboard.py} & keyboard pilots and flight modes \\
 \code{control/mission.py} & missions, steps, runner, YAML/Python loaders \\
 \code{fleet/simulation.py} & several drones in lockstep; collisions between them \\
 \code{fleet/coordinator.py} & the one fleet controller: phases, synchronisation, formation moves, task takeover \\
 \code{fleet/formations.py}, \code{roles.py} & slot geometry and assignment; survey, search, track, patrol, relay, script \\
-\code{fleet/avoidance.py} & radio beacons and collision avoidance between drones \\
+\code{fleet/avoidance.py} & radio beacons; hands them to the firmware's avoidance \\
 \code{fleet/config.py} & fleet files: loading, validation, saving \\
 \code{fleet/motor\_log.py}, \code{flight\_log.py} & fleet flights in two stages: motor power, then positions; storage and playback \\
 \code{headless.py} & running missions and fleets without graphics \\
-\code{physics/payload.py} & camera footprint and radio range \\
-\code{control/fleet\_setup.py} & setup form logic, without graphics \\
+\code{physics/payload.py} & camera footprint, radio range and moving markers \\
 \code{control/tuning.py} & live-tunable parameter definitions \\
-\code{viz/} & 3D model, coordinate conversion, landscape, HUD, single-drone and fleet viewers, setup screen \\
+\code{viz/} & 3D model, coordinate conversion, landscape, HUD and window for one drone \\
+\code{web/} & web server and browser pages for planning and watching fleets \\
 \code{telemetry.py}, \code{plotting.py}, \code{replay.py} & flight recording, plots and playback \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The source comprises roughly 7{,}800 lines of Python, plus about 3{,}000 lines of tests.
+The source comprises roughly 6{,}600 lines of Python, 2{,}800 lines of C++ and 1{,}400 lines of JavaScript, HTML and CSS, plus about
+3{,}600 lines of tests.
