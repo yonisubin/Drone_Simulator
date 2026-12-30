@@ -26,9 +26,9 @@ back. They take off, assemble
 in one of six formations, fly to a deployment point, split up to survey, search, patrol or relay
 radio, regroup and return to land. Collisions are prevented by the plan itself, through slot spacing
 in formation and separate height layers elsewhere. Alternatively, every drone flies a script of its own, and the
-drones keep a chosen minimum distance by broadcasting their positions and intentions and dodging as little as possible.
+drones keep a chosen minimum distance by broadcasting their positions and intentions and dodging as little as possible. When one of them fails, the others finish its task.
 
-The work was carried out in nine verified stages, followed by the fleet extension, and is covered by 399 automated tests that check
+The work was carried out in nine verified stages, followed by the fleet extension, and is covered by 426 automated tests that check
 physically meaningful outcomes rather than implementation details. In closed loop with noisy
 sensors the simulated aircraft holds a hover to within \ResHoverZMaxErrCm\unit{cm} vertically,
 tracks a \(20^\circ\) attitude command to \ResRollFinalCompensated\(^\circ\), holds position in a

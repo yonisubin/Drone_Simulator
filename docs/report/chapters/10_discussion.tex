@@ -117,15 +117,16 @@ The simulator is deliberately simplified in several respects:
   \item \textbf{The flight controller} cannot fly with a failed motor; that requires a dedicated
         reduced-actuation strategy that sacrifices yaw control \cite{mueller2014stability}.
   \item \textbf{Missions} are fixed step lists built before take-off and cannot branch on live data.
-        A scripted drone in a fleet dodges the others but then resumes the same script.
+        A scripted drone in a fleet dodges the others but then resumes the same script, and only a failed drone changes who does what.
         Fleet missions go slightly further: drones wait for each other, and a search ends early once it
         has found what it was looking for.
   \item \textbf{Fleets} have no rotor wash between drones, so flying directly beneath another drone is
         easier here than in reality. In formation, nothing avoids a drone that has left its plan. Avoidance by radio
         looks only \(4\unit{s}\) ahead, and in a space too small for all drones the minimum distance could still be
         undercut. Drones falling after a loss are not avoided. Radio messages arrive at once and none is lost within range.
+        Tasks are taken over only without a formation, and without regard to the battery of the drone chosen.
   \item \textbf{Payloads} are idealised: the camera sees a perfect circle whatever the drone's tilt, the
-        radio has a fixed range, and markers do not move.
+        radio has a fixed range, and markers walk a fixed path without reacting to the drones.
   \item \textbf{Performance} is limited by Python (\cref{sec:res-performance}) --- ample for flying one drone
         interactively, but far from a compiled simulator. Fleets must be computed in advance, on one
         processor core.

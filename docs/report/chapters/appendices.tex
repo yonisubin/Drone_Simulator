@@ -101,7 +101,8 @@ y north) and headings are degrees, as in mission files. The demonstration fleet 
 \code{min\_distance} & distance the drones keep by avoiding each other, 1--20\,m & 2\,m or off (\cref{sec:fleet-avoidance}) \\
 \code{deploy\_at} & where the formation splits up & above the pads \\
 \code{drones} & one or more entries with \code{pad}, and optionally \code{name} and \code{role} & required \\
-\code{markers} & named stationary points that a search can find & none \\
+\code{markers} & named points to find, or \code{path} and \code{speed} of one that walks & none \\
+\code{failures} & drone names with the time each fails, or \code{random} and \code{seed} & none \\
 \code{environment} & \code{wind}, \code{gusts}, \code{altitude} & parameter file \\
 \code{radio\_range}, \code{camera\_fov} & payload models & 60\,m, \(60^\circ\) \\
 \code{time\_limit} & longest flight, in simulated time & 600\,s, more for tall stacks and long tasks \\
@@ -164,7 +165,7 @@ simulator with fixed random seeds:
 \begin{lstlisting}[language=bash]
 .venv/Scripts/python docs/report/figures/make_figures.py      # all figures + results.tex
 cd docs/report && latexmk -pdf main.tex                       # this document
-.venv/Scripts/python -m pytest                                # the 399 tests
+.venv/Scripts/python -m pytest                                # the 426 tests
 \end{lstlisting}
 The script writes each figure as a PDF and the numbers quoted in the text as LaTeX macros in
 \code{figures/results.tex}, so the prose cannot drift from the simulator's actual behaviour.

@@ -109,6 +109,8 @@ There are two ways to fly a fleet. In both, everything is decided before take-of
 | `... --fleet fleets/survey_demo.yaml --setup` | Opens the setup screen with that file loaded |
 | `... --fleet fleets/survey_demo.yaml` | Computes the flight, then shows it |
 | `... --fleet fleets/crossing_scripts.yaml` | The same for five drones with a script each, whose paths cross |
+| `... --fleet fleets/takeover_demo.yaml` | Two of five drones fail and the others take over their tasks |
+| `... --fleet fleets/tracking_demo.yaml` | A drone follows a walking hiker, fails, and another continues |
 | `... --fleet fleets/survey_demo.yaml --headless` | Computes the flight without a window and saves it for later |
 
 (`...` stands for `.venv/Scripts/python main.py --mode fleet`.)
@@ -128,6 +130,7 @@ The left column holds the fleet's settings, the middle column one drone at a tim
 - **Save** writes `fleets/<name>.yaml`.
 - **SIMULATE AND WATCH** computes the whole flight, then plays it back. Any number of drones works (up to 999 on this screen).
 - `min gap` is the [minimum distance](#keeping-a-minimum-distance) between drones.
+- `failures` takes `A1: 28, A3: 40` or `random: 2`, as in a [fleet file](#when-a-drone-fails). `markers` takes places and walking paths.
 - With the role `script`, every step has its own row. Type into the empty last row to add a step; clear a row to leave that step out. For a long script, a fleet file is easier.
 - A grey button means something is invalid; the reason is shown at the bottom.
 - The radio range, camera angle, time limit and loop rates can only be changed in the file.
@@ -203,15 +206,59 @@ Coordinates are world metres (x = east, y = north). Formations are `line`, `colu
 | Role | What the drone does | What it reports |
 |---|---|---|
 | `survey: {area, lane, speed}` | Back-and-forth lanes over a rectangle | Percent of the ground its camera covered |
-| `search: {center, radius, lane, speed, expected}` | Expanding square, looking for the stationary `markers`; stops early once `expected` are found (0 = never) | What it found, when and where |
+| `search: {center, radius, lane, speed, expected}` | Expanding square, looking for `markers`; stops early once `expected` are found (0 = never) | What it found, when and where |
+| `track: {target, center, radius, lane, speed, duration}` | Searches like `search`, then stays above the marker named `target` (left out: the first one it sees) for `duration` seconds in view | Seconds followed, and how far away it was on average |
 | `patrol: {perimeter, laps, speed}` | Laps around a polygon | Laps flown |
 | `relay: {position, speed, duration}` | Holds a point as a radio relay; duration 0 = until the others finish | Share of the time the others were in radio range |
 | `script: {steps, speed, altitude}` | Its own list of steps, [see below](#a-script-for-each-drone) | Steps done, and the result of each task |
-| none | Waits at its slot (without a formation: stays on its pad) | |
+| none | Waits at its slot. Without a formation: stays on its pad as a spare | |
 
-While split up, the drones of a formation work at different altitudes (`layer_spacing` apart), so paths can cross safely. Two drones that do touch both fall. If a drone is lost, the rest carry on without it. Rotor wash between drones is not simulated.
+While split up, the drones of a formation work at different altitudes (`layer_spacing` apart), so paths can cross safely. Two drones that do touch both fall. If a drone of a formation is lost, the rest carry on without it; without a formation, they [take over its task](#when-a-drone-fails). Rotor wash between drones is not simulated.
 
 The roles are for observation and communication only.
+
+#### Markers that walk
+
+```yaml
+markers:
+  tent: [12, 40]
+  hiker: {path: [[25, 35], [-20, 45], [-25, 20]], speed: 1.2}
+```
+
+A marker with a `path` walks along it and back again, for as long as the flight lasts. `speed` is 0.1 to 3 m/s, 1 if you leave it out. A marker has no height and doesn't react to the drones.
+
+- A tracking drone only knows what cameras have seen. Any drone that has the target in view reports it to all trackers.
+- If the target gets out of view, the drone flies to where it should be by now, then looks around in a widening spiral.
+- It gives up after flying its search pattern three times without finding the target.
+- `fleets/tracking_demo.yaml` is a complete example.
+
+#### When a drone fails
+
+```yaml
+failures: {A1: 28, A4: 45}      # A1's motors stop 28 s into the flight, A4's at 45 s
+```
+
+or
+
+```yaml
+failures: {random: 2, seed: 7}  # two drones, at random moments while they work
+```
+
+All four motors stop and the drone falls. The same `seed` always gives the same failures. A drone that is on the ground at its time fails as soon as it is in the air.
+
+Without a formation (`type: none`), the controller then gives what is left of the task to the drone that can finish it soonest:
+- A survey continues at the lane where it stopped, a patrol at the next corner, a search or tracking where the target was last seen.
+- A drone without a role is a spare: it takes off when it is needed. Others take the task on after their own.
+- A lost relay comes first. If no drone is idle, one drops its own task at once to replace it, and that task is given to someone else in turn. The last working drone never does this.
+- Collisions count too: the tasks of drones lost that way are also taken over.
+- In a script, tasks and the points flown to continue where they stopped. A circle, flip, turn or hover that was interrupted starts again.
+
+The result says, for each dropped task, how far it was, who finished it and how long that took. The last line counts them. A flight that lost a drone still ends as `CRASHED` (exit code 1), even if every task was finished.
+
+- Batteries are not considered when choosing who takes over.
+- Drones falling, or lying on the ground, are not avoided.
+- In a formation, failures happen but nobody takes over.
+- `fleets/takeover_demo.yaml` is a complete example.
 
 #### A script for each drone
 
@@ -248,7 +295,7 @@ drones:
 | `yaw: degrees` | Turns to a heading (0 = east, 90 = north) |
 | `circle: {center, radius, laps, speed, direction, face_center}` | Circles around `[x, y]` at the present height |
 | `flip: roll` or `flip: pitch` | Waits until nobody is near, then flips. Needs 4 m of height |
-| `survey`, `search`, `patrol`, `relay` | A role from the table above, at the present height. `relay` needs a `duration` here |
+| `survey`, `search`, `track`, `patrol`, `relay` | A role from the table above, at the present height. `relay` needs a `duration` here |
 
 - Unlike in single-drone missions, coordinates are world metres, not relative to the drone's own start.
 - Take-off, the flight home and landing are added by themselves.
@@ -267,7 +314,7 @@ drones:
 - A formation without scripts doesn't need it, because of the altitude layers. Set `min_distance` to switch it on there too, for the part of the flight where the drones are split up.
 - Each dodge is the smallest possible at that moment; whole routes are not planned to be optimal. The time lost against flying alone is 1.3% in `crossing_scripts.yaml`, and 6–10% for 10 drones in 40 × 40 m.
 - The simulated radio is perfect: within range no message is lost or late. Real ones are not.
-- A drone dodges and then carries on with its script; it can't change its plan in flight. If it is held up for too long, it gives up that step, and the result notes it.
+- A drone dodges and then carries on with its script. Its plan only changes when it takes over a task. If it is held up for too long, it gives up that step, and the result notes it.
 - It held in every test: 23 random crowds with a 3 m minimum in wind and gusts, the tightest with 10 drones in 20 × 20 m, never came closer than 3.16 m. It can't be promised for every possible case, because a space can always be too small for the drones in it. Check the closest approach in the result.
 
 #### Settings
@@ -284,6 +331,8 @@ Settings you leave out get a default; the ones you may want to change:
 | `formation: layer_spacing` | Height between drones once split up, 1.5 to 20 m | 2 |
 | `min_distance` | Distance the drones keep by avoiding each other, 1 to 20 m | off in formations without scripts, otherwise 2 |
 | `deploy_at` | Where the formation splits up | above the pads |
+| `markers` | Things to find: `name: [x, y]`, or [walking](#markers-that-walk) | none |
+| `failures` | [Which drones fail](#when-a-drone-fails), and when | none |
 | `radio_range`, `camera_fov` | Radio reach in m; camera angle in degrees | 60, 60 |
 | `time_limit` | Longest flight, in simulated seconds | 600 or more, by height |
 | `physics_hz`, `firmware_hz` | Simulation rates | 500, 250 |

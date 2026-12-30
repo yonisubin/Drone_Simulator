@@ -177,7 +177,7 @@ src/dronesim/
   fleet/
     config.py        fleet files → validated dataclasses, and back
     formations.py    slot geometry and slot assignment
-    roles.py         survey, search, patrol, relay
+    roles.py         survey, search, track, patrol, relay, script
     simulation.py    FleetSimulation: drones in lockstep, collisions
     avoidance.py     drones keep a minimum distance by radio (ORCA)
     coordinator.py   the one controller: missions, syncs, supervision
@@ -618,6 +618,17 @@ A drone also waits for clear air above its pad before it takes off or lands, bec
 
 **Roles** turn parameters into waypoints and keep score from 5 Hz observations. The camera footprint is a circle of radius `h tan(fov/2)` and the radio has a fixed range. Both are evaluated on the physics side (`physics/payload.py`), because they depend on where the drone really is.
 
+**Taking over tasks.** Fleet files can make drones fail (`failures`): the simulation stops all four motors of that drone, so it falls like after a collision. The failure times are fixed by the file, so stage 2 repeats them exactly. Without a formation, the coordinator then hands the task on:
+- A role holds the state of its *task*, not of the drone flying it. `steps(ctx)` returns only what is left, and `leave_off(position)` records where it was dropped. The same object can therefore be flown by one drone after another, and the score carries over.
+- The new drone is the one with the lowest estimated finishing time: what is left of its own tasks, plus the way there, plus what is left of the dropped task. This is a greedy choice for one task at a time, made again whenever something changes. It is not an optimal schedule.
+- Relays come first, because the others may depend on them. If no drone is idle, one drops its own task for it, and that task is then handed out like any other. An open-ended relay isn't replaced when nobody is left to relay for, and the last drone never leaves its task to relay.
+- The task is inserted into the drone's list of steps before its flight home, or as a new take-off and landing if it is on its pad. Avoidance needs no change, because it doesn't depend on the plan.
+- In a formation nobody takes over. Separation there comes from a plan fixed before take-off, and a drone that changes its task would break it.
+
+It was tested with 25 random fleets with two or three failures each. All finished, no two drones came closer than 3.34 m with a 3 m minimum, and stage 2 matched exactly. The only tasks left unfinished were relays in two fleets where no drone could be spared.
+
+**Tracking.** Markers may walk along a path (`physics/payload.py`). The camera reports an offset from the drone, so what the coordinator knows about the target includes the drone's own position error. `Track` smooths these sightings into a position and velocity (an alpha-beta filter) and flies with both as target and feed-forward. For 10 s without a sighting it flies on to where the target should be, then searches in a widening spiral. Sightings by any drone reach all trackers, so a new drone starts from the last known position instead of searching again.
+
 **Speed.** Two changes made fleets about three times cheaper: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
 
 **Two stages, then playback.** Fleets are never simulated while someone watches, so their size and the computer's speed don't affect what is shown. Computing has two stages:
@@ -687,4 +698,6 @@ Visual correctness, which no unit test can check, was verified by running the vi
 - **The battery** has a linear voltage curve and no temperature effects. Battery voltage isn't one of the sensor readings, so the FC can't compensate for sag directly.
 - **Python performance:** the full stack costs about 0.17 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control) and 0.7 s for eight (500/250 Hz), measured in a Linux container. That's comfortable for flying one drone in real time, but nowhere near a compiled simulator. Fleets are computed first for that reason, and the wait grows with drones × flight time.
 - **Avoidance is local.** It looks 4 s ahead and doesn't plan routes, so it isn't globally optimal, and in a space too small for all drones the minimum distance could still be undercut, although no tested crowd did. Radio messages arrive instantly and are never lost within range. Falling drones are not avoided.
+- **Taking over ignores the battery** of the drone it picks, and doesn't work in a formation. Interrupted circles, flips and hovers of a script start again.
+- **Markers** walk a fixed path and don't react. A camera never confuses two of them.
 - **Python missions are fixed lists**, built before takeoff; they can't make decisions mid-flight.

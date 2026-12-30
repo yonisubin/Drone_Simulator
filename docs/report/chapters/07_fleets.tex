@@ -9,8 +9,8 @@ each other by radio (\cref{sec:fleet-scripts,sec:fleet-avoidance}).
 Everything about a fleet is decided before take-off, in a fleet file (\cref{app:fleets}) or on the
 setup screen (\cref{sec:fleet-setup}). The flight is computed first and
 watched afterwards, whatever the number of drones (\cref{sec:fleet-precompute}). The roles are deliberately limited to observation and
-communication tasks: surveying, searching for stationary markers, patrolling and relaying radio.
-None of them is a weapon, and none follows a moving target.
+communication tasks: surveying, searching for markers, following one that moves, patrolling and relaying radio.
+None of them is a weapon.
 
 % ==================================================================================================
 \section{One controller, many complete drones}\label{sec:fleet-architecture}
@@ -230,6 +230,7 @@ off together even though each is flown by its own mission runner.
 \paragraph{Losing a drone.} A drone that crashes or collides is dropped from the coordinator's list
 of active drones. Since a synchronisation point only waits for active drones, the rest carry on
 instead of waiting for ever. The empty slot stays empty; the others do not close the gap.
+Fleets without a formation go further and finish the lost drone's task (\cref{sec:fleet-takeover}).
 
 % ==================================================================================================
 \section{Keeping a formation apart}\label{sec:fleet-separation}
@@ -273,8 +274,8 @@ drones closer than that both lose their rotors and fall.
 
 A role turns a few parameters into waypoints and keeps score of its own task. While the drones are
 split up, each one works at its own layer and flies its waypoints with \code{goto} steps, which count
-a waypoint as reached within \(0.6\unit{m}\). \Cref{tab:roles} summarises the four basic
-roles; the fifth, the script, combines them (\cref{sec:fleet-scripts}).
+a waypoint as reached within \(0.6\unit{m}\). \Cref{tab:roles} summarises the five basic
+roles; the sixth, the script, combines them (\cref{sec:fleet-scripts}).
 
 \begin{table}[ht]
 \centering\small
@@ -285,6 +286,8 @@ roles; the fifth, the script, combines them (\cref{sec:fleet-scripts}).
 Survey & \code{area}, \code{lane}, \code{speed} & all lanes are flown & share of the area the camera has covered \\
 Search & \code{center}, \code{radius}, \code{lane}, \code{speed}, \code{expected} &
   enough markers are found, or the pattern is complete & which markers were found, when and where \\
+Track & \code{target}, \code{center}, \code{radius}, \code{lane}, \code{speed}, \code{duration} &
+  the target has been in view for the given time, or three rounds of searching found nothing & seconds followed, mean distance \\
 Patrol & \code{perimeter}, \code{laps}, \code{speed} & all laps are flown & laps completed \\
 Relay & \code{position}, \code{speed}, \code{duration} & the time is up, or every other task is finished &
   share of the time the others were in radio range \\
@@ -325,7 +328,7 @@ Relay & \code{position}, \code{speed}, \code{duration} & the time is up, or ever
     \node[font=\small] at (0,-1.45) {Relay};
   \end{scope}
 \end{tikzpicture}
-\caption[Paths of the four roles]{Paths of the four roles, seen from above. The dashed circle of the relay is its
+\caption[Paths of four of the roles]{Paths of four of the roles, seen from above. The dashed circle of the relay is its
 radio range.}
 \label{fig:roles}
 \end{figure}
@@ -338,8 +341,14 @@ counts as covered once its centre has been inside the camera's view.
 \paragraph{Search} starts at a point where something is thought to be and works outwards in an
 \emph{expanding square}: legs of \(1, 1, 2, 2, 3, 3, \dots\) lanes, turning left each time, until the
 pattern reaches the given radius. Nearby ground is therefore checked first. The role looks for
-stationary markers defined in the fleet file. With \code{expected} set, it stops as soon as that many
+markers defined in the fleet file. With \code{expected} set, it stops as soon as that many
 have been found; with \(0\) it always flies the whole pattern.
+
+\paragraph{Track} searches in the same way and then stays above the marker it was told to find. A marker may
+walk back and forth along a path at up to \(3\unit{m/s}\). The camera reports where the marker is relative to the
+drone; an alpha--beta filter turns these sightings into a position and a velocity, and the drone flies to the
+position with the velocity as feed-forward. When the target is out of view, the drone follows the predicted position for
+\(10\unit{s}\) and then searches around it in a widening spiral. Every drone's sightings reach all tracking drones.
 
 \paragraph{Patrol} flies a closed perimeter of three or more corners for a given number of laps.
 
@@ -364,7 +373,7 @@ would be; whether a marker is in view depends on the true one.
 \section{A script for every drone}\label{sec:fleet-scripts}
 
 The \code{script} role gives a drone its own list of steps: fly to a point, hover, turn, circle, flip, or carry out
-one of the four roles above. The steps become ordinary mission steps (\cref{sec:fw-missions}), in
+one of the five roles above. The steps become ordinary mission steps (\cref{sec:fw-missions}), in
 world coordinates. A task inside a script is flown at whatever height the drone has at that point.
 
 Scripts can be used inside a formation, between the split and the regrouping. With the formation type
@@ -442,9 +451,36 @@ that has the sky to itself, so the time lost against flying alone is the most th
 \end{decision}
 
 % ==================================================================================================
+\section{Taking over from a failed drone}\label{sec:fleet-takeover}
+
+A fleet file can name drones whose motors all stop at a given time, or ask for a number of random failures. In
+a fleet without a formation, the coordinator then hands on what is left of the lost drone's task. The same happens after
+a collision.
+
+\paragraph{What is left.} A role stores the progress of its task separately from the drone that flies it: the lanes already
+flown, the corners passed, the time spent. When a drone is lost, the role also stores where it stopped. Asked for its
+steps again, it returns only the remaining ones, so any other drone can continue, and coverage or time already
+earned still counts.
+
+\paragraph{Who takes it.} For every drone still available, the coordinator estimates when it could be finished: the time left
+for its own tasks, the flight to where the dropped task continues, and the rest of that task. The drone with the smallest sum gets it.
+It flies the task after its own, before going home; a drone without a role waits on its pad as a spare and takes
+off for it.
+
+\paragraph{Relays first.} The other drones may depend on a radio relay, so a lost relay is replaced before any
+other task is handed out. If no drone is idle, the one that can be there first drops its own task, which is then handed on in the same way.
+
+\begin{decision}{Only without a formation}
+In a formation, separation follows from a plan that is fixed before take-off (\cref{sec:fleet-separation}). A
+drone that changed its task in flight would leave that plan. Drones without a formation avoid each other by radio wherever they
+fly, so their tasks can change at any time. The choice is made for one task at a time and is not an optimal
+schedule. It also ignores how much charge a drone has left.
+\end{decision}
+
+% ==================================================================================================
 \section{Fleet files and the setup screen}\label{sec:fleet-setup}
 
-A fleet file holds the formation, the deployment point, the weather, the markers, and a name, a pad and
+A fleet file holds the formation, the deployment point, the weather, the markers, any failures, and a name, a pad and
 a role for each drone. It is checked completely before anything flies. Unknown names, pads too
 close together, or a relay with nobody to wait for produce a message that says what is wrong and in
 which drone. \Cref{app:fleets} explains the format.
