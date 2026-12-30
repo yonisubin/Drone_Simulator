@@ -13,7 +13,8 @@ Positions are world metres (x = east, y = north). Each drone works at its own al
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from itertools import combinations
 from typing import Any
 
 import numpy as np
@@ -29,6 +30,12 @@ MIN_SPEED, MAX_SPEED = 0.5, 4.0  # m/s; the top leaves margin below the flight c
 SEARCH_ROUNDS = 3       # times a tracker flies its search pattern before it gives up
 MAX_GUESS = 10.0        # s a target that is out of sight is assumed to keep walking as before
 LOST_AFTER = 2.0        # s out of sight before the tracker starts looking around
+SEEN_NOW = 0.5          # s; a target seen this recently is in view
+LOOK_FOR = 20.0         # s spent looking for one of several targets, and then with the others, in turn
+MAX_TARGETS = 6         # per drone
+VIEW_MARGIN = 1.2       # the camera's view is this much wider than it has to be
+STILL_SPEED, STILL_FOR = 0.3, 3.0   # m/s and s: a target slower than this for so long stands still
+CIRCLE_ACCEL = 1.5      # m/s^2 towards the middle while circling targets
 SIGHTING_GAIN, SIGHTING_SPEED_GAIN = 0.5, 0.1   # how far a new sighting corrects the target's place and speed
 
 
@@ -65,6 +72,8 @@ class RoleContext:
     heading: float                          # deg
     others_done: Callable[[], bool]         # every non-relay drone has finished its task
     patience: float = 0.0                   # s added to timeouts, for giving way to other drones
+    view: float = 1.0                       # radius in view of the camera per metre of height
+    may_climb: bool = True                  # a role may leave its altitude; not in formations, which rely on layers
     clear: Callable[[], bool] = lambda: True    # nobody is close enough to be bothered by a flip
 
 
@@ -263,41 +272,70 @@ class Search(Role):
                                     for name, (t, p) in self.found.items())
 
 
-class Track(Search):
-    """Find a marker, then stay above it while it moves. target: its name, None = the first one seen.
+@dataclass
+class _Sighted:
+    """What the drones know about one target."""
 
-    duration: s of having it in view. A drone that loses sight of the target flies on to where it should
-    be by now, then looks around in a widening spiral.
+    at: np.ndarray          # world (x, y)
+    seen_at: float          # s
+    velocity: np.ndarray = field(default_factory=lambda: np.zeros(2))
+
+    def expected(self, t: float) -> np.ndarray:
+        """Where it should be by now, if it walks on for a while."""
+        return self.at + self.velocity * min(t - self.seen_at, MAX_GUESS)
+
+
+class Track(Search):
+    """Find one or more markers, then stay as close as possible to all of them while they move.
+
+    target: a name, several names, or None = the first marker seen.
+    duration: s of having them in view, averaged over the targets.
+    circle: radius, m, of the circle flown around targets that stand still; 0 = stay above them.
+    ceiling: height, m, up to which the drone climbs to see all its targets at once.
+
+    With several targets the drone stays where the farthest one is as near as possible: in the middle of
+    two. If even from the ceiling they don't fit into one view, it flies back and forth between them. A
+    target that is out of sight is looked for where it should be by now, in a widening spiral.
     """
 
     kind = "track"
-    defaults = {"target": None, "center": [0, 40], "radius": 20, "lane": 8, "speed": 3, "duration": 30}
+    defaults = {"target": None, "center": [0, 40], "radius": 20, "lane": 8, "speed": 3, "duration": 30,
+                "circle": 0, "ceiling": 30}
 
-    def setup(self, target, center, radius, lane, speed, duration):
+    def setup(self, target, center, radius, lane, speed, duration, circle, ceiling):
         super().setup(center, radius, lane, speed, expected=1)
-        self.target = None if target is None else str(target)
+        names = [] if target is None else target if isinstance(target, (list, tuple)) else str(target).split(",")
+        self.targets = tuple(str(name).strip() for name in names)
+        if len(set(self.targets)) < len(self.targets) or len(self.targets) > MAX_TARGETS:
+            raise FleetConfigError(f"target must be up to {MAX_TARGETS} different names")
         self.duration = number(duration, "duration", 1.0, 3600.0)
+        self.circle = number(circle, "circle", 0.0, MAX_EXTENT)
+        self.ceiling = number(ceiling, "ceiling", MIN_HEIGHT, MAX_HEIGHT)
 
     def reset(self):
         super().reset()
-        self.name = self.target                 # of the marker being tracked, once known
-        self.at: np.ndarray | None = None       # its estimated world (x, y)
-        self.velocity = np.zeros(2)
-        self.seen_at = -np.inf
+        self.known: dict[str, _Sighted] = {}
         self.followed = 0.0                     # s
         self.following = False                  # a drone is on it now
-        self._distances: list[float] = []       # between drone and target, seen from above
+        self._distances: list[float] = []       # between drone and targets in view, seen from above
+        self._in_view: list[int] = []           # how many targets were in view at once
         self._observed = -np.inf
 
     @property
     def satisfied(self) -> bool:
-        return self.at is not None
+        return len(self.known) >= max(1, len(self.targets))
+
+    @property
+    def names(self) -> str:
+        return " and ".join(name for name in self.targets or self.known if name in self.known)
 
     def path(self):
         return np.tile(super().path(), (SEARCH_ROUNDS, 1))
 
     def path_left(self):
-        return super().path_left() if self.at is None else self.at[None, :]
+        if not self.satisfied:
+            return super().path_left()
+        return _middle([target.at for target in self.known.values()])[0][None, :]
 
     def time_left(self):
         return super().time_left() + self.duration - self.followed
@@ -311,32 +349,60 @@ class Track(Search):
 
     def sighting(self, t: float, name: str, position: np.ndarray) -> None:
         """Somebody sees a marker at this world (x, y)."""
-        if self.name not in (None, name) or t <= self.seen_at:
+        if name not in self.targets and (self.targets or (self.known and name not in self.known)):
             return
-        gap = t - self.seen_at
+        target = self.known.get(name)
+        if target is None:
+            self.known[name] = _Sighted(position.copy(), t)
+            return
+        gap = t - target.seen_at
+        if gap <= 0.0:
+            return
         if gap > LOST_AFTER:
-            self.name, self.at = name, position.copy()
+            target.at = position.copy()
         else:
-            expected = self.at + self.velocity * gap
-            self.at = expected + SIGHTING_GAIN * (position - expected)
-            self.velocity = self.velocity + SIGHTING_SPEED_GAIN / gap * (position - expected)
-        self.seen_at = t
+            expected = target.at + target.velocity * gap
+            target.at = expected + SIGHTING_GAIN * (position - expected)
+            target.velocity = target.velocity + SIGHTING_SPEED_GAIN / gap * (position - expected)
+        target.seen_at = t
 
     def observe(self, t, position, footprint, seen, linked):
         for name, offset in seen.items():
             self.sighting(t, name, position[:2] + offset)
-        if self.following and self.name in seen:
-            self.followed += min(t - self._observed, 0.5)
-            self._distances.append(float(np.hypot(*seen[self.name])))
+        if self.following:
+            in_view = [float(np.hypot(*seen[name])) for name in self.known if name in seen]
+            self.followed += min(t - self._observed, 0.5) * len(in_view) / max(1, len(self.targets))
+            self._distances += in_view
+            self._in_view.append(len(in_view))
         self._observed = t
 
     def report(self):
-        if self.at is None:
+        if not self.known:
             return "found nothing to track"
+        names = self.names
         if not self._distances:
-            return f"on the way to {self.name}"
-        return (f"followed {self.name} for {self.followed:.0f}/{self.duration:.0f} s, "
-                f"{np.mean(self._distances):.1f} m away on average")
+            return f"on the way to {names}"
+        n = len(self.targets)
+        missing = "".join(f", never found {name}" for name in self.targets if name not in self.known)
+        together = f", all {n} in view {np.mean(np.array(self._in_view) == n) * 100:.0f}% of the time" if n > 1 else ""
+        return (f"followed {names} for {self.followed:.0f}/{self.duration:.0f} s, "
+                f"{np.mean(self._distances):.1f} m away on average{together}{missing}")
+
+
+def _middle(places) -> tuple[np.ndarray, float]:
+    """The point whose farthest place is nearest, and how far that is: the smallest circle around all places."""
+    p = np.array(places, dtype=float)
+    if len(p) < 3:
+        middle = p.mean(axis=0)
+        return middle, float(np.hypot(*(p[0] - middle)))
+    choices = [(a + b) / 2.0 for a, b in combinations(p, 2)]    # it touches two of them, or three
+    for a, b, c in combinations(p, 3):
+        sides = 2.0 * np.array([b - a, c - a])
+        if abs(np.linalg.det(sides)) > 1e-6:
+            choices.append(np.linalg.solve(sides, [b @ b - a @ a, c @ c - a @ a]))
+    farthest = [np.linalg.norm(p - q, axis=1).max() for q in choices]
+    best = int(np.argmin(farthest))
+    return choices[best], float(farthest[best])
 
 
 class _Follow(Step):
@@ -345,33 +411,109 @@ class _Follow(Step):
     def __init__(self, role: Track, ctx: RoleContext) -> None:
         self.role, self.to_local, self.altitude = role, ctx.to_local, ctx.altitude
         self.heading = np.radians(ctx.heading)
-        self.timeout = ctx.patience + 60.0 + 3.0 * (role.duration - role.followed) + 2.0 * MAX_EXTENT / role.speed
+        self.view = ctx.view / VIEW_MARGIN      # radius in view per metre of height, m
+        self.ceiling = max(ctx.altitude, role.ceiling) if ctx.may_climb else ctx.altitude
+        if role.circle > self.view * self.altitude:
+            raise FleetConfigError(f"track: from {self.altitude:g} m up, the camera only sees a target inside a circle "
+                                   f"of up to {self.view * self.altitude:.1f} m")
+        self.timeout = (ctx.patience + 60.0 + 2.0 * MAX_EXTENT / role.speed
+                        + 3.0 * max(1, len(role.targets)) * (role.duration - role.followed))
+
+        self.doing = "follow"
+        self.looking: str | None = None     # the target it flies to because it is out of sight
+        self.looking_since: float | None = None     # s, when it got there
+        self.given_up: dict[str, float] = {}    # targets it can't find -> s when it tries again
+        self.angle = 0.0            # how far along the spiral, rad
+        self.elsewhere = False      # look around the centre of the search area, not where the target was
+        self.bearing: float | None = None       # where on the circle, rad; None = not circling
 
     def start(self, run):
         self.role.following = True
-        self.angle = 0.0        # how far along the spiral, rad
+        self.moved_at = run.time    # s, when a target last walked or was out of sight
 
     def update(self, run, dt):
-        r = self.role
-        if r.at is None or r.followed >= r.duration:
+        r, t = self.role, run.time
+        if not r.known or r.followed >= r.duration:
             r.following = False
             return True
-        unseen = run.time - r.seen_at
-        walking = r.velocity if unseen < MAX_GUESS else np.zeros(2)
-        spot = self.to_local(r.at + r.velocity * min(unseen, MAX_GUESS))
-        if unseen < LOST_AFTER:
-            self.angle = 0.0
-        elif self.angle > 0.0 or np.linalg.norm(run.fc.estimate.position[:2] - spot) < 0.5 * r.lane:
-            radius = min(r.lane * self.angle / (2.0 * np.pi), MAX_EXTENT)
-            self.angle += r.speed * dt / max(radius, 0.5 * r.lane)
-            spot = spot + radius * np.array([np.cos(self.angle), np.sin(self.angle)])
-        run.fc.setpoint = Setpoint(horizontal="position", position_xy=spot, feedforward_xy=walking,
-                                   max_speed=r.speed, vertical="altitude", altitude=self.altitude,
-                                   heading="yaw", yaw=self.heading)
+        unseen = {name: t - target.seen_at for name, target in r.known.items()}
+        self.given_up = {name: until for name, until in self.given_up.items() if t < until and unseen[name] > LOST_AFTER}
+        names = [name for name in r.known if name not in self.given_up] or list(r.known)
+        targets = [r.known[name] for name in names]
+        here = run.fc.estimate.position
+        middle, spread = _middle([self.to_local(target.expected(t)) for target in targets])
+        circle = r.circle if self._standing_still(targets, t) else 0.0
+        needed = max(self.altitude, (spread + circle) / self.view)
+        height = min(needed, self.ceiling)
+
+        if self.looking not in names or unseen[self.looking] < SEEN_NOW:
+            self.looking, self.looking_since = None, None
+        if self.looking is None:
+            oldest = max(names, key=unseen.get)
+            arrived = np.hypot(*(here[:2] - middle)) < 0.5 * r.lane + circle and abs(here[2] - height) < 1.0
+            if unseen[oldest] >= SEEN_NOW and needed > self.ceiling or unseen[oldest] > LOST_AFTER and arrived:
+                self.looking = oldest
+
+        yaw, turning = self.heading, np.zeros(2)
+        if self.looking is not None:
+            self.bearing = None
+            spot, velocity = self._look(self.looking, unseen[self.looking], here, t, dt)
+            self.doing = "look for" if self.looking_since is not None else "fly to"
+            if self.looking_since is not None and len(names) > 1 and t - self.looking_since > LOOK_FOR:
+                self.given_up[self.looking] = t + LOOK_FOR
+        elif circle:
+            spot, velocity, turning, yaw = self._around(middle, circle, here, dt)
+            self.doing = "circle"
+        else:
+            self.bearing = None
+            spot, self.doing = middle, "follow"
+            velocity = np.mean([v.velocity if t - v.seen_at < MAX_GUESS else np.zeros(2) for v in targets], axis=0)
+        run.fc.setpoint = Setpoint(horizontal="position", position_xy=spot, feedforward_xy=velocity,
+                                   accel_feedforward_xy=turning, max_speed=r.speed, vertical="altitude",
+                                   altitude=height, heading="yaw", yaw=yaw)
         return False
 
+    def _standing_still(self, targets: list[_Sighted], t: float) -> bool:
+        """All in view and not walking, for a while: one that has only just been found may turn out to walk."""
+        limit = STILL_SPEED if self.bearing is None else 2.0 * STILL_SPEED
+        if any(t - v.seen_at > LOST_AFTER or np.hypot(*v.velocity) > limit for v in targets):
+            self.moved_at = t
+        return t - self.moved_at > STILL_FOR
+
+    def _look(self, name: str, unseen: float, here, t: float, dt: float):
+        """Fly to where the target should be, then around it in a spiral. After that, look the same way in the
+        middle of the search area, and so on in turn: the target may have hidden, or walked back."""
+        r, target = self.role, self.role.known[name]
+        spot = self.to_local(target.expected(t))
+        if self.elsewhere:
+            spot = self.to_local(r.center)
+        if self.looking_since is None:
+            self.angle, self.elsewhere = 0.0, False
+            if unseen > LOST_AFTER and np.hypot(*(here[:2] - spot)) < 0.5 * r.lane:
+                self.looking_since = t
+        else:
+            radius = r.lane * self.angle / (2.0 * np.pi)
+            self.angle += r.speed * dt / max(radius, 0.5 * r.lane)
+            spot = spot + radius * np.array([np.cos(self.angle), np.sin(self.angle)])
+            if radius > max(r.radius, r.lane):
+                self.angle, self.elsewhere = 0.0, not self.elsewhere
+        return spot, target.velocity if unseen < MAX_GUESS else np.zeros(2)
+
+    def _around(self, middle: np.ndarray, radius: float, here, dt: float):
+        """Next place on the circle, its velocity and acceleration, and the yaw that faces the middle."""
+        speed = min(self.role.speed, np.sqrt(CIRCLE_ACCEL * radius))
+        if self.bearing is None:
+            self.bearing = float(np.arctan2(*(here[:2] - middle)[::-1]))
+        out = np.array([np.cos(self.bearing), np.sin(self.bearing)])
+        if np.hypot(*(here[:2] - middle - radius * out)) < 1.0:     # wait for a drone that isn't there yet
+            self.bearing += speed / radius * dt
+            velocity, turning = speed * np.array([-out[1], out[0]]), -speed**2 / radius * out
+        else:
+            velocity = turning = np.zeros(2)
+        return middle + radius * out, velocity, turning, float(np.arctan2(*-out[::-1]))
+
     def describe(self):
-        return f"follow {self.role.name}" if self.angle == 0.0 else f"look for {self.role.name}"
+        return f"{self.doing} {self.looking or self.role.names}"
 
 
 class Patrol(Role):

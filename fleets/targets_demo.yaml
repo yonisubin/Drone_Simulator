@@ -1,0 +1,15 @@
+# Three kinds of targets. T1 circles a tent, T2 stays in the middle of two hikers, T3 follows a wary one that hides.
+name: targets_demo
+environment: {wind: [2, 0, 0], gusts: 0.5}
+formation: {type: none, altitude: 12, speed: 3}
+min_distance: 3
+radio_range: 120
+markers:
+  tent: [-32, 25]
+  anna: {path: [[-6, 25], [-14, 50]], speed: 0.8, vary: 0.4}
+  ben: {path: [[4, 25], [14, 50]], speed: 1.0, pause: 5}
+  carl: {path: [[45, 20], [30, 40], [50, 50]], speed: 1.2, notices: 14, runs: 2.5, hides: [[36, 26], [46, 40]]}
+drones:
+  - {name: T1, pad: [-5, 0], role: {track: {target: tent, center: [-30, 22], radius: 10, circle: 4.5, duration: 60}}}
+  - {name: T2, pad: [0, 0], role: {track: {target: [anna, ben], center: [0, 25], radius: 16, duration: 60}}}
+  - {name: T3, pad: [5, 0], role: {track: {target: carl, center: [40, 30], radius: 16, speed: 4, duration: 12}}}

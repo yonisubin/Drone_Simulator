@@ -6,10 +6,11 @@ import pytest
 from dronesim.config import load_config
 from dronesim.fleet.config import FleetConfigError, fleet_from_dict, fleet_to_dict
 from dronesim.fleet.coordinator import build_fleet
+from dronesim.fleet.flight_log import FleetReplay
 from dronesim.fleet.motor_log import MotorLogRecorder, PositionRun
-from dronesim.fleet.roles import RoleContext, make_role
+from dronesim.fleet.roles import RoleContext, _middle, make_role
 from dronesim.headless import FleetRun
-from dronesim.physics.payload import Marker, visible_markers
+from dronesim.physics.payload import Marker, MovingMarker, visible_markers
 
 DISTANCE = 3.0
 SURVEY = {"survey": {"area": [[-12, 6], [0, 18]], "lane": 6}}
@@ -125,8 +126,8 @@ def test_a_tracker_learns_how_fast_its_target_walks():
     for t in np.arange(0, 12, 0.2):
         role.sighting(t, "m", np.array([1.5 * t, 5.0]))
         role.sighting(t, "other", np.array([90.0, 90.0]))
-    assert role.name == "m" and role.velocity == pytest.approx([1.5, 0.0], abs=0.05)
-    assert role.at == pytest.approx([1.5 * t, 5.0], abs=0.1)
+    assert list(role.known) == ["m"] and role.known["m"].velocity == pytest.approx([1.5, 0.0], abs=0.05)
+    assert role.known["m"].at == pytest.approx([1.5 * t, 5.0], abs=0.1)
 
 
 # --- closed loop ---------------------------------------------------------------------------------
@@ -174,3 +175,143 @@ def test_a_target_is_followed_and_handed_over():
     assert track.followed >= 25 and np.mean(track._distances) < 2.0
     assert "until then: followed m for" in c.summary()[0] and "D2 finished it" in c.summary()[0]
     assert not c.runners[1].notes
+
+
+# --- smarter targets -----------------------------------------------------------------------------
+
+def walk(marker, seconds, drone=None, dt=0.01):
+    """(time, x, y, hidden) of a target; drone: function of time and the target's place, giving the drone's."""
+    m, out = MovingMarker(marker, 0), []
+    for t in np.arange(dt, seconds, dt):
+        m.update(t, dt, np.array([drone(t, m.position)]) if drone else np.zeros((0, 3)))
+        out.append((t, *m.position, m.hidden))
+    return np.array(out)
+
+
+def test_a_target_stands_still_at_corners_and_changes_speed():
+    out = walk(Marker("m", ((0, 0), (10, 0)), 1.0, pause=5.0), 29)
+    at = lambda t: out[np.searchsorted(out[:, 0], t), 1]
+    assert [at(t) for t in (5, 12, 20, 27)] == pytest.approx([5, 10, 5, 0], abs=0.1)
+    out = walk(Marker("m", ((0, 0), (500, 0)), 1.0, vary=0.5), 60)
+    speeds = np.diff(out[:, 1]) / 0.01
+    assert 0.5 <= speeds.min() < 0.75 and 1.25 < speeds.max() <= 1.5
+
+
+def test_a_wary_target_runs_from_low_drones_only_and_stays_near_its_path():
+    m = Marker("m", ((0, 0), (20, 0)), 1.0, notices=12.0, runs=3.0)
+    assert np.allclose(walk(m, 40, lambda t, p: (*p, 13.0))[:, 2], 0)     # too high to be noticed
+    out = walk(m, 60, lambda t, p: (*p, 10.0))
+    speeds = np.hypot(np.diff(out[:, 1]), np.diff(out[:, 2])) / 0.01
+    assert np.median(speeds) == pytest.approx(3.0) and not out[:, 3].any()
+    assert out[:, 1].min() > -10.1 and out[:, 1].max() < 30.1 and np.abs(out[:, 2]).max() < 10.1
+    gone = walk(m, 60, lambda t, p: (*p, 10.0 if t < 20 else 99.0))
+    assert abs(gone[-1, 2]) < 1e-9 and 0 <= gone[-1, 1] <= 20   # back on its path
+
+
+def test_a_hiding_target_cannot_be_seen_and_comes_out_again():
+    m = Marker("m", ((0, 0), (20, 0)), 1.0, notices=12.0, runs=2.0, hides=((5.0, 8.0), (90.0, 0.0)))
+    out = walk(m, 60, lambda t, p: (*p, 10.0))      # the drone stays above it all the time
+    hidden = out[out[:, 3] > 0]
+    assert np.allclose(hidden[:, 1:3], (5, 8))
+    assert hidden[0, 0] == pytest.approx(np.hypot(5, 8) / 2, abs=0.2)
+    assert np.ptp(hidden[hidden[:, 0] < 40, 0]) == pytest.approx(30, abs=0.1)   # loses its patience
+    left = walk(m, 20, lambda t, p: (*p, 10.0 if t < 6 else 99.0))
+    assert left[left[:, 3] > 0][-1, 0] == pytest.approx(11, abs=0.1)            # 5 s after the drone has gone
+
+
+@pytest.mark.parametrize("marker, message", [
+    ({"speed": 2.5, "vary": 0.5}, "faster than 3"),
+    ({"hides": [[1, 1]]}, "set notices"),
+    ({"runs": 3}, "set notices"),
+    ({"notices": 9, "runs": 5}, "runs"),
+    ({"notices": 9, "hides": 4}, "hides"),
+    ({"pause": -1}, "pause"),
+])
+def test_bad_behaviour_is_rejected(marker, message):
+    with pytest.raises(FleetConfigError, match=message):
+        solo(SURVEY, markers={"m": {"path": [[0, 0], [9, 0]], **marker}})
+
+
+@pytest.mark.parametrize("track, message", [
+    ({"target": "a, x"}, "called x"),
+    ({"target": ["a", "a"]}, "different"),
+    ({"target": "a", "circle": 4}, "inside a circle of up to 2.9 m"),     # from 6 m up
+    ({"target": "a", "ceiling": 500}, "ceiling"),
+])
+def test_impossible_tracking_is_rejected(track, message):
+    for role in ({"track": track}, {"script": {"steps": [{"goto": [0, 9, 6]}, {"track": track}]}}):
+        with pytest.raises(FleetConfigError, match=message):
+            solo(role, markers={"a": [0, 9]})
+
+
+def test_targets_and_behaviour_survive_saving():
+    fleet = solo({"track": {"target": ["a", "b"], "circle": 2}}, markers={
+        "a": [0, 9], "b": {"path": [[0, 0], [9, 0]], "vary": 0.2, "pause": 3, "notices": 9, "hides": [[1, 2]]}})
+    again = fleet_from_dict(fleet_to_dict(fleet))
+    assert again.markers == fleet.markers and again.drones[0].role.targets == ("a", "b")
+
+
+def test_the_middle_of_several_targets():
+    assert _middle([(3, 4)]) == (pytest.approx([3, 4]), 0.0)
+    for places, middle, farthest in (([(0, 0), (10, 0)], [5, 0], 5),
+                                     ([(0, 0), (10, 0), (5, 1)], [5, 0], 5),        # the third is already inside
+                                     ([(0, 0), (10, 0), (5, 9)], [5, 28 / 9], 53 / 9),
+                                     ([(0, 0), (5, 0), (10, 0)], [5, 0], 5)):       # on one line
+        assert _middle(places) == (pytest.approx(middle), pytest.approx(farthest))
+
+
+@pytest.mark.flight
+def test_a_drone_circles_a_target_that_stands_still():
+    sim, coordinator = build_fleet(solo({"track": {"target": "a", "center": [0, 12], "circle": 2.5, "duration": 25}},
+                                        environment={"wind": [3, 0, 0]}, markers={"a": [2, 14]}), load_config())
+    places = []
+    while not coordinator.finished and sim.time < 120:
+        sim.run_for(0.2)
+        if coordinator.step_text(0) == "circle a":
+            places.append(sim.positions[0] - [2, 14, 6])
+    x, y, z = np.array(places[25:]).T
+    assert np.abs(np.hypot(x, y) - 2.5).max() < 0.7 and np.abs(z).max() < 0.5
+    assert np.ptp(np.unwrap(np.arctan2(y, x))) > 2 * np.pi
+    assert coordinator.fleet.drones[0].role.followed >= 25
+
+
+@pytest.mark.flight
+@pytest.mark.parametrize("apart, both", [(8, True), (30, False)])
+def test_two_targets_are_followed_from_the_middle_or_in_turn(apart, both):
+    """Close together, both fit into the view from a bit higher up. Far apart they don't, even from the ceiling."""
+    markers = {"a": {"path": [[-apart / 2, 12], [-apart / 2, 24]], "speed": 0.8}, "b": [apart / 2, 18]}
+    fleet = solo({"track": {"target": ["a", "b"], "center": [0, 18], "radius": apart / 2 + 4, "lane": 5, "speed": 4,
+                            "duration": 25, "ceiling": 15}}, markers=markers)
+    sim, coordinator = build_fleet(fleet, load_config())
+    track, log = fleet.drones[0].role, []
+    while not coordinator.finished and sim.time < 300:
+        sim.run_for(0.2)
+        if track.following:
+            middle = sum(m.position for m in sim.targets) / 2
+            log.append([np.hypot(*(sim.positions[0][:2] - middle)), sim.positions[0][2]])
+    off, height = np.array(log[25:]).T
+    assert track.followed >= 25 and not coordinator.runners[0].notes and height.max() < 15.5
+    together = np.mean(np.array(track._in_view[25:]) == 2)
+    if both:
+        assert off.max() < 1.5 and together > 0.98 and height.max() < 12
+    else:
+        assert together < 0.1 and np.ptp(off) > 5      # back and forth
+
+
+@pytest.mark.flight
+def test_a_target_that_hides_is_repeated_exactly_and_shown_in_the_replay():
+    fleet = solo({"track": {"target": "m", "center": [0, 12], "radius": 6, "duration": 10}}, time_limit=45, markers={
+        "m": {"path": [[-3, 12], [9, 12]], "speed": 0.5, "notices": 9, "hides": [[3, 16]]}})
+    sim, coordinator = build_fleet(fleet, load_config())
+    recorder = MotorLogRecorder(sim, coordinator)
+    FleetRun(sim, coordinator, [recorder]).run_to_end()
+    run = PositionRun(recorder.log())
+    run.work()
+    assert run.end_error == 0.0
+    assert [(*m.position, m.hidden) for m in run.sim.targets] == [(*m.position, m.hidden) for m in sim.targets]
+    log = run.log()
+    hidden = log.t[log.targets[:, 0, 2] > 0]
+    assert len(hidden)
+    replay = FleetReplay(load_config(), log)
+    replay.seek(float(hidden[len(hidden) // 2]))
+    assert replay.targets[0] == pytest.approx([3, 16, 1])

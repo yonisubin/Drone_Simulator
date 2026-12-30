@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -14,8 +14,9 @@ from dronesim.control.mission import ENV_KEYS
 from dronesim.fleet.avoidance import HORIZON, MARGIN
 from dronesim.fleet.formations import FORMATIONS
 from dronesim.fleet.roles import (
-    MAX_SPEED,
+    MAX_EXTENT,
     MAX_HEIGHT,
+    MAX_SPEED,
     MIN_SPEED,
     FleetConfigError,
     Relay,
@@ -28,7 +29,7 @@ from dronesim.fleet.roles import (
     point,
     points,
 )
-from dronesim.physics.payload import Marker
+from dronesim.physics.payload import Marker, footprint_radius
 
 SMALL_FLEET = 8          # up to this many drones are drawn in full detail and get a CSV each
 MIN_SPACING = 2.0        # m, between formation slots and between pads
@@ -133,12 +134,18 @@ class FleetConfig:
             raise FleetConfigError("firmware_hz must evenly divide physics_hz")
         self._check_failures(names)
         known = {m.name for m in self.markers}
-        for d in self.drones:
+        for i, d in enumerate(self.drones):
             tasks = [item for _, item in d.role.items] if isinstance(d.role, Script) else [d.role]
-            for target in [task.target for task in tasks if isinstance(task, Track)]:
-                if not known or target not in (None, *known):
-                    raise FleetConfigError(f"{d.name} has nothing to track: no marker "
-                                           + (f"called {target}" if known and target else "is defined"))
+            trackers = [task for task in tasks if isinstance(task, Track)]
+            missing = [name for task in trackers for name in task.targets if name not in known]
+            if trackers and (missing or not known):
+                raise FleetConfigError(f"{d.name} has nothing to track: no marker "
+                                       + (f"called {missing[0]}" if known else "is defined"))
+            if trackers:
+                try:
+                    d.role.steps(self.role_context(i))      # refuses circles that the camera can't see across
+                except FleetConfigError as e:
+                    raise FleetConfigError(f"{d.name}: {e}") from None
         # A relay without a duration waits for the working drones, so there must be some.
         working = [d for d in self.drones if d.role is not None and not isinstance(d.role, Relay)]
         endless = [d.name for d in self.drones if isinstance(d.role, Relay) and not d.role.duration]
@@ -211,11 +218,23 @@ class FleetConfig:
         longest = max(self._task_time(d.role) for d in self.drones)     # a lost drone's task may be flown again
         return 600.0 + 3.0 * float(self.layers[-1]) + (1 + len(self.failure_times)) * longest
 
+    def working_altitude(self, i: int) -> float:
+        """m at which drone i's role is flown, by whoever flies it."""
+        role = self.drones[i].role
+        return role.altitude if isinstance(role, Script) and role.altitude is not None else float(self.layers[i])
+
+    def role_context(self, i: int, **changes) -> RoleContext:
+        """What role i needs to build its steps; without changes, only good for looking at them."""
+        view = footprint_radius(1.0, self.camera_fov)
+        ctx = RoleContext(np.asarray, self.working_altitude(i), self.formation.heading, lambda: True, PATIENCE,
+                          view=view, may_climb=not self.has_formation)
+        return replace(ctx, **changes)
+
     def _task_time(self, role: Role | None) -> float:
         """s after which every step of the task would have timed out."""
         if role is None:
             return 0.0
-        ctx = RoleContext(np.asarray, self.formation.altitude, 0.0, lambda: True, PATIENCE)
+        ctx = self.role_context(0)
         total = sum(step.timeout for step in role.steps(ctx))
         return total if np.isfinite(total) else 0.0     # an open-ended relay stops with the others
 
@@ -242,17 +261,29 @@ def _drone(data, index: int) -> DroneSpec:
 
 
 def _marker(name: str, value) -> Marker:
-    """[x, y], or {path: [[x, y], ...], speed: m/s} for one that walks."""
+    """[x, y], or {path: [[x, y], ...], speed: m/s, ...} for one that walks."""
     what = f"marker {name}"
     if not isinstance(value, dict):
         return Marker(name, (tuple(point(value, what).tolist()),))
-    if set(value) - {"path", "speed"} or "path" not in value:
-        raise FleetConfigError(f"{what} must be [x, y] or {{path: [[x, y], ...], speed: m/s}}")
+    known = [f.name for f in fields(Marker) if f.name != "name"]
+    if set(value) - set(known) or "path" not in value:
+        raise FleetConfigError(f"{what} must be [x, y] or {{path: [[x, y], ...], speed: m/s}} "
+                               f"(known: {', '.join(known)})")
     path = points(value["path"], f"{what} path", 2)
     if (np.linalg.norm(np.diff(path, axis=0), axis=1) < 0.1).any():
         raise FleetConfigError(f"{what} path: two points in a row are the same")
     speed = number(value.get("speed", 1.0), f"{what} speed", 0.1, MAX_MARKER_SPEED)
-    return Marker(name, tuple(map(tuple, path.tolist())), speed)
+    vary = number(value.get("vary", 0.0), f"{what} vary", 0.0, 0.9)
+    if speed * (1.0 + vary) > MAX_MARKER_SPEED:
+        raise FleetConfigError(f"{what} would get faster than {MAX_MARKER_SPEED:g} m/s: lower speed or vary")
+    pause = number(value.get("pause", 0.0), f"{what} pause", 0.0, 600.0)
+    notices = number(value.get("notices", 0.0), f"{what} notices", 0.0, MAX_EXTENT)
+    hides = points(value.get("hides", []), f"{what} hides", 0)
+    if not notices and ("runs" in value or len(hides)):
+        raise FleetConfigError(f"{what} never runs or hides: set notices, the distance at which it notices a drone")
+    runs = number(value.get("runs", min(2.0 * speed, MAX_MARKER_SPEED)), f"{what} runs", 0.1, MAX_MARKER_SPEED)
+    return Marker(name, tuple(map(tuple, path.tolist())), speed, vary, pause, notices, runs if notices else 0.0,
+                  tuple(map(tuple, hides.tolist())))
 
 
 def fleet_from_dict(data: dict, default_name: str = "fleet") -> FleetConfig:
@@ -279,6 +310,12 @@ def fleet_from_dict(data: dict, default_name: str = "fleet") -> FleetConfig:
     return FleetConfig(**d)
 
 
+def _marker_to_dict(m: Marker) -> dict[str, Any]:
+    out = {"path": [list(p) for p in m.path], "speed": m.speed}
+    out |= {key: getattr(m, key) for key in ("vary", "pause", "notices", "runs") if getattr(m, key)}
+    return out | ({"hides": [list(p) for p in m.hides]} if m.hides else {})
+
+
 def fleet_to_dict(fleet: FleetConfig) -> dict:
     """Inverse of fleet_from_dict, using only plain YAML types."""
     out: dict[str, Any] = {"name": fleet.name}
@@ -288,8 +325,7 @@ def fleet_to_dict(fleet: FleetConfig) -> dict:
     if fleet.deploy_at is not None:
         out["deploy_at"] = list(fleet.deploy_at)
     if fleet.markers:
-        out["markers"] = {m.name: {"path": [list(p) for p in m.path], "speed": m.speed} if m.speed else list(m.path[0])
-                          for m in fleet.markers}
+        out["markers"] = {m.name: _marker_to_dict(m) if m.speed else list(m.path[0]) for m in fleet.markers}
     if fleet.failures:
         out["failures"] = dict(fleet.failures)
     for key in ("min_distance", "radio_range", "camera_fov", "time_limit", "physics_hz", "firmware_hz"):

@@ -137,7 +137,7 @@ class SetupScreen(Entity):
         shapes = [data["pads"], data["slots"], *(p for p in data["paths"] if p is not None),
                   *(p for p in data["outlines"] if p is not None)]
         if data["markers"]:
-            shapes.append(np.array([p for m in data["markers"] for p in m.path]))
+            shapes.append(np.array([p for m in data["markers"] for p in (*m.path, *m.hides)]))
         everything = np.vstack(shapes)
         low, high = everything.min(axis=0), everything.max(axis=0)
         scale = 0.8 * min(np.array(MAP_SIZE) / np.maximum(high - low, 10.0))
@@ -173,6 +173,8 @@ class SetupScreen(Entity):
         for m in data["markers"]:
             if m.speed:
                 self._line(place(m.path), color.red, 1)
+            for hide in m.hides:
+                dot(hide, 0.02, color.rgba32(20, 90, 20), "circle")
             dot(m.path[0], 0.014, color.red)
             label(m.path[0], m.name, color.white)
         bar = 10 ** np.floor(np.log10(0.4 * MAP_SIZE[0] / scale))

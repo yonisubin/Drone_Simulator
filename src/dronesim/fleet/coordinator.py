@@ -32,7 +32,7 @@ from dronesim.firmware.params import firmware_params
 from dronesim.fleet.avoidance import HORIZON, MARGIN, Beacons, Rank, safe_velocity
 from dronesim.fleet.config import PATIENCE, FleetConfig
 from dronesim.fleet.formations import assign_slots, slot_offsets
-from dronesim.fleet.roles import Relay, RoleContext, Script, Track, WaitClear
+from dronesim.fleet.roles import Relay, Script, Track, WaitClear
 from dronesim.fleet.simulation import FleetObservation, FleetSimulation
 from dronesim.physics.payload import footprint_radius
 
@@ -334,17 +334,12 @@ class Coordinator:
         return Goto([*(np.asarray(xy, dtype=float) - self.pads[i]), z], speed=f.speed, heading=f.heading,
                     timeout=300.0 + float(self.layers[i]))
 
-    def _working_altitude(self, i: int) -> float:
-        """Where drone i's role is flown, by whoever flies it."""
-        role = self.fleet.drones[i].role
-        return role.altitude if isinstance(role, Script) and role.altitude is not None else float(self.layers[i])
-
     def _task(self, i: int, owner: int) -> list[Step]:
         """Drone i flies what is left of the role of drone `owner`, normally its own."""
         role, avoid = self.fleet.drones[owner].role, self.fleet.min_distance is not None
-        ctx = RoleContext(lambda xy: np.asarray(xy, dtype=float) - self.pads[i], self._working_altitude(owner),
-                          self.fleet.formation.heading, self.others_done, PATIENCE if avoid else 0.0,
-                          lambda: self.nearest(i) > self.fleet.min_distance + CLEAR_FOR_FLIP)
+        ctx = self.fleet.role_context(owner, to_local=lambda xy: np.asarray(xy, dtype=float) - self.pads[i],
+                                      others_done=self.others_done, patience=PATIENCE if avoid else 0.0,
+                                      clear=lambda: self.nearest(i) > self.fleet.min_distance + CLEAR_FOR_FLIP)
         name = role.kind if owner == i else f"{role.kind} for {self.fleet.drones[owner].name}"
         return [Phase(self, i, name, avoid, owner), *role.steps(ctx)]
 
@@ -358,7 +353,7 @@ class Coordinator:
 
     def _task_and_home(self, i: int, owner: int) -> list[Step]:
         """Without a formation: do the role of `owner` from wherever the drone is, then go home and land."""
-        z = self._working_altitude(owner)
+        z = self.fleet.working_altitude(owner)
         home = self._go(i, self.pads[i], z)
         reach = np.linalg.norm(self.fleet.drones[owner].role.path() - self.pads[i], axis=1).max()
         home.timeout += z - self.layers[i] + PATIENCE + 2.0 * reach / self.fleet.formation.speed
@@ -367,7 +362,7 @@ class Coordinator:
 
     def _sortie(self, i: int, owner: int) -> list[Step]:
         """The same, starting on the ground."""
-        z = self._working_altitude(owner)
+        z = self.fleet.working_altitude(owner)
         return [Arm(), Phase(self, i, "take-off", True), *self._wait_for_column(i),
                 Takeoff(z, timeout=60.0 + z), *self._task_and_home(i, owner)]
 
@@ -449,7 +444,7 @@ class Coordinator:
         speed, at = self.fleet.formation.speed, self.world_estimate(i)
         wait, place = 0.0, at[:2]
         if self.phases[i] in ("waiting", "take-off", "land", "done", "standby"):
-            wait += self._working_altitude(owner) / 2.0
+            wait += self.fleet.working_altitude(owner) / 2.0
             if self.phases[i] == "land":
                 wait += at[2]
         for role in [] if at_once else [self.fleet.drones[j].role for j in self.tasks[i]]:

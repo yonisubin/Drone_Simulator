@@ -50,7 +50,7 @@ def _flight_area(fleet: FleetConfig) -> tuple[np.ndarray, float]:
     layout = fleet_layout(fleet)
     places = [fleet.pads, layout.assembly + layout.offsets, layout.deploy + layout.offsets]
     places += [d.role.path() for d in fleet.drones if d.role is not None]
-    places += [np.array(m.path) for m in fleet.markers]
+    places += [np.array([*m.path, *m.hides]) for m in fleet.markers]
     points = np.vstack(places)
     center = (points.min(axis=0) + points.max(axis=0)) / 2
     return center, float(np.linalg.norm(points - center, axis=1).max())
@@ -117,11 +117,16 @@ class FleetViewer(Entity):
             self.markers.append((m, box, Text(parent=scene, text=m.name, billboard=True, scale=25, origin=(0, -0.5))))
             if m.speed:
                 LineEntity(color.red, thickness=1).set_points([(*p, GROUND_LINE_HEIGHT) for p in m.path])
+            for hide in m.hides:
+                spot = Entity(model=disc_mesh(1.2), color=color.rgba32(20, 50, 20, 200), double_sided=True)
+                set_local_transform(spot, translation=(*hide, 0.02))
         self._place_markers()
 
     def _place_markers(self) -> None:
-        for m, box, label in self.markers:
-            x, y = m.at(self.sim.time)
+        for (m, box, label), (x, y, hidden) in zip(self.markers, self.sim.targets):
+            text = f"{m.name} (hiding)" if hidden else m.name
+            if label.text != text:
+                label.text, box.color = text, color.gray if hidden else color.red
             set_local_transform(box, translation=(x, y, 0.5), scale=(0.8, 0.8, 1.0))
             label.position = to_ursina((x, y, 1.5))
 

@@ -153,15 +153,18 @@ class PositionRun:
         self.motor_log, self.period = motor_log, 1.0 / rate_hz
         sources = [_RecordedPower(motor_log.commands[:, i]) for i in range(len(motor_log.fleet.drones))]
         self.sim = FleetSimulation(motor_log.cfg, sources, motor_log.fleet.pads, with_sensors=False,
+                                   markers=motor_log.fleet.markers,  # they react to the drones: repeated as well
                                    failures=motor_log.fleet.failure_times)
         self.wall_time = 0.0
         self._t: list[float] = []
         self._states: list[np.ndarray] = []
+        self._targets: list[list] = []
         self._record()
 
     def _record(self) -> None:
         self._t.append(self.sim.time)
         self._states.append(sample_states(self.sim))
+        self._targets.append([[*m.position, m.hidden] for m in self.sim.targets])
         self._next = self.sim.time + self.period
 
     @property
@@ -198,4 +201,5 @@ class PositionRun:
     def log(self) -> FlightLog:
         m = self.motor_log
         return FlightLog(m.fleet, m.cfg.environment.ground_altitude, np.array(self._t), np.stack(self._states),
-                         m.texts, m.lost, m.outcome)
+                         m.texts, m.lost, m.outcome,
+                         np.array(self._targets, dtype=np.float32).reshape(len(self._t), len(m.fleet.markers), 3))

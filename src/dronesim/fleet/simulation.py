@@ -17,7 +17,7 @@ from typing import Protocol
 import numpy as np
 
 from dronesim.config import DroneConfig
-from dronesim.physics.payload import link_matrix, visible_markers
+from dronesim.physics.payload import MovingMarker, link_matrix, visible_markers
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.sim import CommandSource, FixedStepLoop, Simulation
 
@@ -72,6 +72,7 @@ class FleetSimulation(FixedStepLoop):
         self.steps = 0
         self._accumulator = 0.0
         self.lost: dict[int, str] = {}  # drone index -> reason
+        self.targets = [MovingMarker(m, seed) for seed, m in enumerate(self.markers)]
         self.min_separation = np.inf    # closest two airborne drones have come, m
 
     def reset(self) -> None:
@@ -111,13 +112,22 @@ class FleetSimulation(FixedStepLoop):
         self.steps += 1
         if self.steps % self._collision_every == 0:
             self._check_losses()
+            self._move_targets()
         if self.listener is not None and self.steps % self._observe_every == 0:
             self.listener.observe(self._observation())
 
+    def _move_targets(self) -> None:
+        if self.targets:
+            flying = np.array([sim.world.drone.state.position for sim in self.sims
+                               if not sim.world.drone.body.on_ground]).reshape(-1, 3)
+            for target in self.targets:
+                target.update(self.time, self._collision_every * self.dt, flying)
+
     def _observation(self) -> FleetObservation:
         positions = self.positions
+        in_sight = [m for m in self.targets if not m.hidden]
         return FleetObservation(self.time,
-                                [visible_markers(p, self.camera_fov, self.markers, self.time) for p in positions],
+                                [visible_markers(p, self.camera_fov, in_sight, self.time) for p in positions],
                                 link_matrix(positions, self.radio_range))
 
     def _check_losses(self) -> None:

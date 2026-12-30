@@ -25,7 +25,7 @@ from dronesim.fleet.simulation import FleetSimulation
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.physics.world import PhysicsWorld
 
-LOG_VERSION = 1
+LOG_VERSION = 2
 LOG_RATE = 25.0         # Hz of sim time; playback interpolates in between
 MAX_PLAYBACK_FRAME = 0.5  # s of wall time; a longer hiccup must not skip part of the flight
 
@@ -49,12 +49,18 @@ class FlightLog:
     texts: list[list[list]]                 # per drone: [time, phase, step, report] at every change
     lost: dict[int, tuple[float, str]] = field(default_factory=dict)  # drone -> (time, reason)
     outcome: str = ""
+    targets: np.ndarray | None = None       # (samples, markers, 3): x, y, hidden; None = none of them ever reacts
+
+    def __post_init__(self) -> None:
+        if self.targets is None:
+            self.targets = np.array([[[*m.at(t), 0.0] for m in self.fleet.markers] for t in self.t],
+                                    dtype=np.float32).reshape(len(self.t), len(self.fleet.markers), 3)
 
     def save(self, path: str | Path) -> Path:
         info = {"version": LOG_VERSION, "fleet": fleet_to_dict(self.fleet), "ground_altitude": self.ground_altitude,
                 "texts": self.texts, "lost": [[i, t, reason] for i, (t, reason) in self.lost.items()],
                 "outcome": self.outcome}
-        return write_npz(path, info, t=self.t, states=self.states)
+        return write_npz(path, info, t=self.t, states=self.states, targets=self.targets)
 
 
 def write_npz(path: str | Path, info: dict, **arrays: np.ndarray) -> Path:
@@ -83,13 +89,16 @@ def load_flight_log(path: str | Path) -> FlightLog:
     if "motor_log" in info:
         raise FlightLogError("this log holds motor power, not positions; run motors_to_positions.py on it first")
     try:
-        if info["version"] != LOG_VERSION:
+        if info["version"] not in (1, LOG_VERSION):     # 1: before targets could react
             raise FlightLogError(f"flight log version {info['version']} is not supported (expected {LOG_VERSION})")
         t, states, fleet = arrays["t"], arrays["states"], fleet_from_dict(info["fleet"])
         if not len(t) or states.shape != (len(t), len(fleet.drones), STATE_COLUMNS):
             raise FlightLogError("the flight log is incomplete")
+        targets = arrays.get("targets")
+        if targets is not None and targets.shape != (len(t), len(fleet.markers), 3):
+            raise FlightLogError("the flight log is incomplete")
         return FlightLog(fleet, info["ground_altitude"], t, states, info["texts"],
-                         {i: (when, reason) for i, when, reason in info["lost"]}, info["outcome"])
+                         {i: (when, reason) for i, when, reason in info["lost"]}, info["outcome"], targets)
     except FlightLogError:
         raise
     except (ValueError, KeyError, TypeError) as e:
@@ -105,6 +114,16 @@ def sample_states(sim: FleetSimulation) -> np.ndarray:
         rows.append([*s.position, *s.velocity, *s.quat, *drone.motors.omega, *one.motor_command,
                      *one.world.wind, drone.body.crashed, drone.body.on_ground])
     return np.array(rows, dtype=np.float32)
+
+
+def targets_at(log: FlightLog, t: float) -> np.ndarray:
+    """Every marker at any moment of the flight, interpolated: (markers, 3), x, y and hidden (0 or 1)."""
+    i = int(np.clip(np.searchsorted(log.t, t, side="right") - 1, 0, max(len(log.t) - 2, 0)))
+    a = log.targets[i].astype(float)
+    if len(log.t) > 1:
+        a += (t - log.t[i]) / (log.t[i + 1] - log.t[i]) * (log.targets[i + 1] - a)
+    a[:, 2] = a[:, 2] > 0.5
+    return a
 
 
 def states_at(log: FlightLog, t: float) -> np.ndarray:
@@ -165,6 +184,7 @@ class FleetReplay:
         self.time = float(np.clip(t, self.start, self.duration))
         a = states_at(self.log, self.time)
         self.positions = a[:, POSITION]
+        self.targets = targets_at(self.log, self.time)
         for drone, row in zip(self.sims, a):
             drone.show(self.time, row)
 
