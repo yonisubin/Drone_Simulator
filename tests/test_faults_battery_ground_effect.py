@@ -81,7 +81,7 @@ def test_partial_motor_loss_is_absorbed_by_the_controller():
 def test_angle_mode_levels_out_after_weak_motor():
     """Regression: the rate integrator limit must be big enough to trim a 20 % weak motor,
     otherwise ANGLE mode keeps a standing ~3.5 deg tilt and drifts away."""
-    from dronesim.firmware.flight_controller import Setpoint
+    from dronesim.firmware import Setpoint
     from dronesim.math3d import tilt_angle
 
     sim, fc = airborne(z=8.0)
@@ -128,8 +128,7 @@ def test_battery_drains_by_coulomb_count():
 def test_draining_battery_needs_more_throttle():
     cfg = replace(flight_config(), battery=replace(CFG.battery, enabled=True, capacity_mah=150))
     from conftest import hold_position
-    from dronesim.firmware.flight_controller import FlightController
-    from dronesim.firmware.params import firmware_params
+    from dronesim.firmware import FlightController, firmware_params
     from dronesim.sim import Simulation
 
     fc = FlightController(firmware_params(cfg))

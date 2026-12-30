@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from conftest import HOME_WAIT, airborne, flight_config, flight_sim
-from dronesim.firmware.estimator import Estimator
+from dronesim.firmware import Estimator
 from dronesim.math3d import quat_from_euler, quat_multiply, quat_conjugate
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.physics.sensors import SensorSuite

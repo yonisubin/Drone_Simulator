@@ -2,8 +2,7 @@ import numpy as np
 import pytest
 
 from dronesim.config import load_config
-from dronesim.firmware.mixer import Mixer
-from dronesim.firmware.params import firmware_params
+from dronesim.firmware import Mixer, firmware_params
 from dronesim.physics.motor import MotorArray
 
 CFG = load_config()

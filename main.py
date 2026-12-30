@@ -15,8 +15,7 @@ import motors_to_positions  # noqa: E402
 from dronesim.config import DEFAULT_CONFIG_PATH, DroneConfig, load_config, with_environment  # noqa: E402
 from dronesim.control.mission import MissionError, MissionRunner, load_mission  # noqa: E402
 from dronesim.control.manual import MODES, ManualPilot  # noqa: E402
-from dronesim.firmware.flight_controller import FlightController  # noqa: E402
-from dronesim.firmware.params import firmware_params  # noqa: E402
+from dronesim.firmware import FlightController, firmware_params  # noqa: E402
 from dronesim.physics.rigid_body import RigidBodyState  # noqa: E402
 from dronesim.physics.world import PhysicsWorld  # noqa: E402
 from dronesim.sim import Simulation, TimedCommandSequence  # noqa: E402

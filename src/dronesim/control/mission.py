@@ -23,7 +23,7 @@ import numpy as np
 import yaml
 
 from dronesim.config import MOTOR_COUNT
-from dronesim.firmware.flight_controller import FlightController, Setpoint
+from dronesim.firmware import FlightController, Setpoint
 from dronesim.hal import SensorReadings
 from dronesim.math3d import tilt_angle, wrap_angle
 

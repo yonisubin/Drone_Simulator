@@ -12,7 +12,7 @@ whenever drones cross paths, each is at its own altitude layer; and everyone wai
 before switching between the two.
 
 If the fleet has a minimum distance, the drones also keep it themselves while they work, by radio
-(`avoidance.py`), so their paths may cross at any height. With formation type "none" that is all there
+(`firmware/avoidance.hpp`), so their paths may cross at any height. With formation type "none" that is all there
 is: every drone takes off, does its own task and lands on its own.
 
 In such a fleet nobody waits for anybody, so the plan can change in flight: if a drone is lost, what is
@@ -27,9 +27,8 @@ import numpy as np
 
 from dronesim.config import DroneConfig, with_environment
 from dronesim.control.mission import Arm, Disarm, Goto, Land, Mission, MissionRunner, Step, Takeoff
-from dronesim.firmware.flight_controller import FlightController, Setpoint
-from dronesim.firmware.params import firmware_params
-from dronesim.fleet.avoidance import HORIZON, MARGIN, Beacons, Rank, safe_velocity
+from dronesim.firmware import Avoider, FlightController, Setpoint, firmware_params
+from dronesim.fleet.avoidance import HORIZON, MARGIN, Beacons
 from dronesim.fleet.config import PATIENCE, FleetConfig
 from dronesim.fleet.formations import assign_slots, slot_offsets
 from dronesim.fleet.roles import Relay, Script, Track, WaitClear
@@ -38,9 +37,6 @@ from dronesim.physics.payload import footprint_radius
 
 FORMATION_ACCEL = 1.0   # m/s^2, how hard the formation speeds up and brakes
 LAND_FROM = 20.0        # m; higher drones first come down to here at full descent speed
-AVOID_INTERVAL = 0.1    # s between a drone's avoidance decisions
-WORKING_SPEED = 0.6     # m/s; a drone that wants to move slower than this is busy at one spot
-HELD_UP_AFTER = 10.0    # s of standing still because of others before a drone asks for right of way
 CLEAR_FOR_FLIP = 8.0    # m beyond the minimum distance that must be empty before a flip starts
 SYNC_TIMEOUT = 3600.0   # s; lost drones are dropped from the wait, so this is only a backstop
 
@@ -146,28 +142,23 @@ class FormationMove(Step):
 class FleetRunner(MissionRunner):
     """Flies one drone's mission and, where its phase says so, keeps clear of the other drones.
 
-    The mission steps know nothing about it: their setpoint is only replaced while it would lead
-    too close to somebody.
+    The mission steps know nothing about it: the `Avoider` in the firmware replaces their setpoint only
+    while it would lead too close to somebody.
     """
 
     CANT_DODGE = {"arm", "takeoff", "flip", "land", "disarm"}
 
     def __init__(self, fc: FlightController, mission: Mission, index: int, pad, beacons: Beacons,
                  min_distance: float | None) -> None:
-        self.number, self.beacons, self.min_distance = index, beacons, min_distance
-        self.pad = np.array([*pad, 0.0])
+        self.number, self.beacons = index, beacons
+        self.avoider = None if min_distance is None else Avoider(index, [*pad, 0.0], min_distance)
         super().__init__(fc, mission)
 
     def reset(self) -> None:
         super().reset()
         self.avoid = False
-        self.avoiding: list[int] = []   # the drones being avoided right now
-        self.times_avoided = 0
-        self.held_up = 0.0              # s without progress in the current step because of others
-        self._dodge: np.ndarray | None = None
-        self._aim = np.zeros(3)         # velocity last decided on, whether dodging or not
-        self._next_decision = 0.0
-        self._held_step = -1
+        if self.avoider is not None:
+            self.avoider.reset()
 
     def change_plan(self, coordinator: Coordinator, owner: int, at_once: bool) -> None:
         """Also fly the role of drone `owner`: after what is left of the own tasks, or at once instead of them."""
@@ -195,70 +186,26 @@ class FleetRunner(MissionRunner):
     def yields(self) -> bool:
         return self.avoid and self.current is not None and self.current.kind not in self.CANT_DODGE
 
-    def wanted_velocity(self) -> np.ndarray:
-        """What the flight controller would aim for with the mission's own setpoint."""
-        sp, est, fw = self.fc.setpoint, self.fc.estimate, self.fc.fw
-        v = np.zeros(3)
-        v[:2] = fw.position_p.xy * (sp.position_xy - est.position[:2]) + sp.feedforward_xy
-        top = fw.limits.max_speed if sp.max_speed is None else min(sp.max_speed, fw.limits.max_speed)
-        speed = np.hypot(v[0], v[1])
-        if speed > top:
-            v[:2] *= top / speed
-        v[2] = np.clip(fw.position_p.z * (sp.altitude - est.position[2]),
-                       -fw.limits.max_descent_rate, fw.limits.max_climb_rate)
-        return v
-
     def broadcast(self) -> None:
-        est, sp = self.fc.estimate, self.fc.setpoint
-        position = est.position + self.pad
-        rank, goal, aim, stops = Rank.FIXED, position, est.velocity, False
-        if self.yields:
-            aim, stops = self._aim, not sp.feedforward_xy.any()
-            goal = np.array([*sp.position_xy, sp.altitude]) + self.pad
-            still = np.linalg.norm(self.wanted_velocity()) < WORKING_SPEED
-            rank = Rank.URGENT if self.held_up > HELD_UP_AFTER else Rank.WORKING if still else Rank.MOVING
-        self.beacons.send(self.number, position, est.velocity, aim, goal, rank, stops)
+        if self.avoider is not None:
+            self.beacons.send(self.number, *self.avoider.broadcast(self.fc, self.yields))
 
-    def _decide(self, t: float) -> None:
-        if self.beacons.rank[self.number] == Rank.FIXED:
-            # Just finished something it couldn't dodge in, and the others still believe that. Nobody
-            # expects it to move or to share a detour yet, so it waits for its next beacon (0.2 s).
-            self.avoiding, self._dodge, self._aim = [], np.zeros(3), np.zeros(3)
-            return
-        est, wanted = self.fc.estimate, self.wanted_velocity()
-        v, peers = safe_velocity(self.beacons, self.number, t, est.position + self.pad, est.velocity,
-                                 wanted, self.min_distance)
-        if peers and not self.avoiding:
-            self.times_avoided += 1
-        self.avoiding, self._dodge, self._aim = peers, v if peers else None, v
-        if self._held_step != self.index:
-            self._held_step, self.held_up = self.index, 0.0
-        speed = np.linalg.norm(wanted)
-        if peers and speed > WORKING_SPEED and est.velocity @ wanted / speed < 0.3:
-            self.held_up += AVOID_INTERVAL
+    @property
+    def avoiding(self) -> list[int]:
+        """The drones being avoided right now."""
+        return self.avoider.avoiding if self.avoider is not None else []
+
+    @property
+    def times_avoided(self) -> int:
+        return self.avoider.times_avoided if self.avoider is not None else 0
 
     def tick(self, t, dt, sensors):
-        if self.min_distance is None:
+        if self.avoider is None:
             return super().tick(t, dt, sensors)
         self.time = t
         self.fc.update_estimate(sensors, dt)
         self._advance(t, dt)
-        if not self.yields:
-            self.avoiding, self._dodge, self._aim = [], None, self.fc.estimate.velocity.copy()
-        elif t >= self._next_decision:
-            self._next_decision = t + AVOID_INTERVAL - 0.5 * dt
-            self._decide(t)
-        if self._dodge is None:
-            return self.fc.control(dt)
-        mission_setpoint, est, gain = self.fc.setpoint, self.fc.estimate, self.fc.fw.position_p
-        # Position targets that make the controller aim for exactly this velocity.
-        self.fc.setpoint = Setpoint(
-            horizontal="position", position_xy=est.position[:2] + self._dodge[:2] / gain.xy,
-            vertical="altitude", altitude=float(est.position[2] + self._dodge[2] / gain.z),
-            heading=mission_setpoint.heading, yaw=mission_setpoint.yaw)
-        command = self.fc.control(dt)
-        self.fc.setpoint = mission_setpoint
-        return command
+        return self.avoider.control(t, dt, self.fc, self.beacons, self.number, self.yields, self.index)
 
 
 @dataclass

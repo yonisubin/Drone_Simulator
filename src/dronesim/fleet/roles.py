@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from dronesim.control.mission import Circle, Flip, Goto, Hover, MissionError, Step, Yaw
-from dronesim.firmware.flight_controller import Setpoint
+from dronesim.firmware import Setpoint
 
 WAYPOINT_RADIUS = 0.6   # m, how close counts as "reached" while working
 MAX_EXTENT = 200.0      # m, largest side or radius of a work area

@@ -5,8 +5,7 @@ import pytest
 
 from conftest import HOME_WAIT, flight_config
 from dronesim.control.manual import ManualPilot
-from dronesim.firmware.flight_controller import FlightController
-from dronesim.firmware.params import firmware_params
+from dronesim.firmware import FlightController, firmware_params
 from dronesim.math3d import quat_to_euler, tilt_angle
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.sim import Simulation

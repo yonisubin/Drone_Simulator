@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from dronesim.control.keyboard import SHIFT_KEYS, RawKeyboardControl
-from dronesim.firmware.flight_controller import FlightController, Setpoint
+from dronesim.firmware import FlightController, Setpoint
 from dronesim.hal import SensorReadings
 
 MODES = ("RAW", "ANGLE", "POSITION")

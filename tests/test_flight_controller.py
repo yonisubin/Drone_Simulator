@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from conftest import airborne, hold_position, sample
-from dronesim.firmware.flight_controller import Setpoint
+from dronesim.firmware import Setpoint
 from dronesim.math3d import quat_to_euler, tilt_angle
 
 pytestmark = pytest.mark.flight

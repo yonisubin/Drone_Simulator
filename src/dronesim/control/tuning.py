@@ -8,7 +8,7 @@ injection) and the flight controller's gains - so changes take effect on the nex
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -86,20 +86,20 @@ def build_tuning_params(world, fc=None) -> list[Param]:
 
         def rate_kp_set(v):
             for pid in fc.rate_pids[:2]:
-                pid.gains = replace(pid.gains, kp=v)
+                pid.gains.kp = v
 
         def angle_get():
             return float(fc.angle_p[0])
 
         def angle_set(v):
-            fc.angle_p[:2] = v
+            fc.angle_p = (v, v, fc.angle_p[2])
 
         def vel_get():
             return fc.vel_pids[0].gains.kp
 
         def vel_set(v):
             for pid in fc.vel_pids[:2]:
-                pid.gains = replace(pid.gains, kp=v)
+                pid.gains.kp = v
 
         params += [
             Param("rate P (r/p)", rate_kp_get, rate_kp_set, 2.0, 0.0, 80.0, "1/s"),

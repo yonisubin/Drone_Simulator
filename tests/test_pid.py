@@ -3,7 +3,7 @@ import math
 import pytest
 
 from dronesim.config import PidGains
-from dronesim.firmware.pid import Pid
+from dronesim.firmware import Pid
 
 DT = 0.002
 

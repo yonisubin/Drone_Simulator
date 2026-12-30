@@ -29,10 +29,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from conftest import HOME_WAIT, flight_config, hold_position  # noqa: E402
 from dronesim.config import load_config  # noqa: E402
 from dronesim.control.mission import Circle, MissionRunner, load_mission, mission_from_dict  # noqa: E402
-from dronesim.firmware import estimator as estimator_module  # noqa: E402
-from dronesim.firmware.estimator import Estimator  # noqa: E402
-from dronesim.firmware.flight_controller import FlightController, Setpoint  # noqa: E402
-from dronesim.firmware.params import firmware_params  # noqa: E402
+from dronesim.firmware import Estimator, FlightController, Setpoint, firmware_params  # noqa: E402
 from dronesim.headless import fly_mission_headless  # noqa: E402
 from dronesim.math3d import quat_from_euler, quat_to_euler, quat_to_rotmat, tilt_angle  # noqa: E402
 from dronesim.physics.environment import Environment, isa_density  # noqa: E402
@@ -83,8 +80,9 @@ def record(sim, seconds, every, fn):
     return np.array(out)
 
 
-def airborne(cfg=None, z=5.0, settle=8.0):
+def airborne(cfg=None, z=5.0, settle=8.0, gps_accel=True):
     sim, fc = fc_sim(cfg)
+    fc.estimator.use_gps_accel = gps_accel
     fc.arm()
     fc.setpoint = hold_position(z=z)
     sim.run_for(HOME_WAIT + settle)
@@ -306,16 +304,10 @@ def fig_raw_instability():
 
 
 def roll_step(compensate: bool):
-    original = Estimator._update_gps_accel
-    if not compensate:
-        Estimator._update_gps_accel = lambda self, t, v: None
-    try:
-        sim, fc = airborne()
-        fc.setpoint = Setpoint(horizontal="attitude", roll=np.radians(20), heading="yaw_rate")
-        data = record(sim, 1.5, 0.01, lambda s: (np.degrees(quat_to_euler(s.world.drone.state.quat)[0]),
-                                                  np.degrees(fc.estimate.euler[0])))
-    finally:
-        Estimator._update_gps_accel = original
+    sim, fc = airborne(gps_accel=compensate)
+    fc.setpoint = Setpoint(horizontal="attitude", roll=np.radians(20), heading="yaw_rate")
+    data = record(sim, 1.5, 0.01, lambda s: (np.degrees(quat_to_euler(s.world.drone.state.quat)[0]),
+                                              np.degrees(fc.estimate.euler[0])))
     return np.arange(1, len(data) + 1) * 0.01, data
 
 
@@ -350,19 +342,16 @@ def bias_run(ki: float, gated: bool):
         world.step([0] * 4)
         readings.append(sensors.sample(world))
     est_cfg = replace(CFG.firmware.estimator, attitude_ki=ki)
-    original = estimator_module.BIAS_LEARN_MAX_ERROR
-    estimator_module.BIAS_LEARN_MAX_ERROR = estimator_module.BIAS_LEARN_MAX_ERROR if gated else np.inf
-    try:
-        est = Estimator(est_cfg, G)
-        est.update(readings[0], 0.002)
-        est.estimate.quat = quat_from_euler(np.radians(15), np.radians(-10), np.radians(30))
-        err, att = [], []
-        for r in readings[1:]:
-            est.update(r, 0.002)
-            err.append(np.linalg.norm(est.gyro_bias - sensors.gyro_bias))
-            att.append(np.degrees(tilt_angle(est.estimate.quat)))
-    finally:
-        estimator_module.BIAS_LEARN_MAX_ERROR = original
+    est = Estimator(est_cfg, G)
+    if not gated:
+        est.bias_learn_max_error = np.inf
+    est.update(readings[0], 0.002)
+    est.estimate.quat = quat_from_euler(np.radians(15), np.radians(-10), np.radians(30))
+    err, att = [], []
+    for r in readings[1:]:
+        est.update(r, 0.002)
+        err.append(np.linalg.norm(est.gyro_bias - sensors.gyro_bias))
+        att.append(np.degrees(tilt_angle(est.estimate.quat)))
     return np.arange(1, len(err) + 1) * 0.002, np.array(err), np.array(att), sensors
 
 

@@ -65,7 +65,7 @@ def test_free_air_changes_nothing():
     b = beacons(([0, 0, 10], [3, 0, 0], [50, 0, 10], Rank.MOVING), ([0, 20, 10], [3, 0, 0], [50, 20, 10], Rank.MOVING))
     wanted = np.array([3.0, 0.0, 0.0])
     v, peers = safe_velocity(b, 0, 0.0, b.position[0], b.velocity[0], wanted, DISTANCE)
-    assert v is wanted and peers == []
+    assert (v == wanted).all() and peers == []
 
 
 def test_a_drone_that_is_not_heard_is_not_avoided():

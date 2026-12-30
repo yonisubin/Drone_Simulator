@@ -14,8 +14,7 @@ from dronesim.control.mission import (
     load_mission,
     mission_from_dict,
 )
-from dronesim.firmware.flight_controller import FlightController
-from dronesim.firmware.params import firmware_params
+from dronesim.firmware import FlightController, firmware_params
 from dronesim.headless import fly_mission_headless
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.sim import Simulation

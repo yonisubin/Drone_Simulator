@@ -8,8 +8,7 @@ import pytest
 from dronesim.config import load_config
 from dronesim.control.keyboard import RawKeyboardControl
 from dronesim.control.manual import ManualPilot
-from dronesim.firmware.flight_controller import FlightController
-from dronesim.firmware.params import firmware_params
+from dronesim.firmware import FlightController, firmware_params
 
 
 @pytest.mark.parametrize("module", ["dronesim.viz.app", "dronesim.viz.hud", "dronesim.viz.drone_model",

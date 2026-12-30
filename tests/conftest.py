@@ -5,8 +5,7 @@ from dataclasses import replace
 import numpy as np
 
 from dronesim.config import DroneConfig, load_config
-from dronesim.firmware.flight_controller import FlightController, Setpoint
-from dronesim.firmware.params import firmware_params
+from dronesim.firmware import FlightController, Setpoint, firmware_params
 from dronesim.physics.rigid_body import RigidBodyState
 from dronesim.sim import Simulation
 
