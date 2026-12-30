@@ -286,8 +286,8 @@ roles; the sixth, the script, combines them (\cref{sec:fleet-scripts}).
 Survey & \code{area}, \code{lane}, \code{speed} & all lanes are flown & share of the area the camera has covered \\
 Search & \code{center}, \code{radius}, \code{lane}, \code{speed}, \code{expected} &
   enough markers are found, or the pattern is complete & which markers were found, when and where \\
-Track & \code{target}, \code{center}, \code{radius}, \code{lane}, \code{speed}, \code{duration} &
-  the target has been in view for the given time, or three rounds of searching found nothing & seconds followed, mean distance \\
+Track & \code{target}, \code{center}, \code{radius}, \code{lane}, \code{speed}, \code{duration}, \code{circle}, \code{ceiling} &
+  the targets have been in view for the given time, or three rounds of searching found nothing & seconds followed, mean distance \\
 Patrol & \code{perimeter}, \code{laps}, \code{speed} & all laps are flown & laps completed \\
 Relay & \code{position}, \code{speed}, \code{duration} & the time is up, or every other task is finished &
   share of the time the others were in radio range \\
@@ -349,6 +349,19 @@ walk back and forth along a path at up to \(3\unit{m/s}\). The camera reports wh
 drone; an alpha--beta filter turns these sightings into a position and a velocity, and the drone flies to the
 position with the velocity as feed-forward. When the target is out of view, the drone follows the predicted position for
 \(10\unit{s}\) and then searches around it in a widening spiral. Every drone's sightings reach all tracking drones.
+
+A drone can be given several targets. It then stays at the point whose farthest target is nearest, the centre of the
+smallest circle around them; for two targets that is the middle. If that circle has radius \(r\), the camera sees
+all of it from a height of \(h = 1.2\,r/\tan(\theta/2)\), where the \(1.2\) is a margin. The drone climbs that high, but
+not above \code{ceiling}. If the targets are too far apart even then, it flies back and forth, always to the one it has
+not seen for longest. With \code{circle} set, it flies a circle of that radius around targets that stand still, with its nose
+towards the middle.
+
+\paragraph{Targets that react.} A marker can change its speed, pause, and notice drones that come within a given distance.
+It then runs, either about in the open or to the nearest hiding place, where no camera sees it. It walks on
+when no drone has been near for \(5\unit{s}\), or after \(30\unit{s}\) in any case. This belongs to the physics side, and the
+coordinator only notices that the sightings stop. The random choices are seeded, so the second stage of the
+computation repeats every walk exactly.
 
 \paragraph{Patrol} flies a closed perimeter of three or more corners for a given number of laps.
 

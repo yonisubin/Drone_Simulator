@@ -126,7 +126,8 @@ The simulator is deliberately simplified in several respects:
         undercut. Drones falling after a loss are not avoided. Radio messages arrive at once and none is lost within range.
         Tasks are taken over only without a formation, and without regard to the battery of the drone chosen.
   \item \textbf{Payloads} are idealised: the camera sees a perfect circle whatever the drone's tilt, the
-        radio has a fixed range, and markers walk a fixed path without reacting to the drones.
+        radio has a fixed range, and markers react to drones by a few fixed
+        rules. A camera never confuses two markers. The tracking drone does not try to stay unnoticed.
   \item \textbf{Performance} is limited by Python (\cref{sec:res-performance}) --- ample for flying one drone
         interactively, but far from a compiled simulator. Fleets must be computed in advance, on one
         processor core.

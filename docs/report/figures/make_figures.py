@@ -814,6 +814,45 @@ def fig_takeover():
     RESULTS["tracking_closest"] = sim.min_separation
 
 
+def fig_targets():
+    """Ground tracks of targets_demo: circling, two targets at once, and one that hides."""
+    from dronesim.fleet.config import load_fleet
+    from dronesim.fleet.coordinator import build_fleet
+
+    fleet = load_fleet(ROOT / "fleets" / "targets_demo.yaml")
+    sim, coordinator = build_fleet(fleet, CFG)
+    tracks = [d.role for d in fleet.drones]
+    at, places, circling = [[] for _ in tracks], [[] for _ in tracks], []
+    while not coordinator.finished and sim.time < fleet.max_time:
+        sim.run_for(0.1)
+        where = {m.name: m.position for m in sim.targets}
+        for i, role in enumerate(tracks):
+            if role.following:
+                at[i].append(sim.positions[i])
+                places[i].append([where[name] for name in role.targets])
+        if coordinator.step_text(0) == "circle tent":
+            circling.append(np.hypot(*(sim.positions[0][:2] - where["tent"])))
+    fig, axes = plt.subplots(1, 3, figsize=(WIDTH, 3.0))
+    for i, (ax, title) in enumerate(zip(axes, ("T1 circles a tent", "T2 between two hikers", "T3 and one who hides"))):
+        for target in np.array(places[i]).transpose(1, 0, 2):
+            ax.plot(*target.T, color=INK, lw=4, alpha=0.2, solid_capstyle="round")
+            if i == 0:
+                ax.plot(*target[0], "^", color=INK, ms=7)
+        ax.plot(*np.array(at[i])[:, :2].T, color=C[i], lw=1.2)
+        ax.set_aspect("equal", adjustable="datalim")
+        ax.set_xlabel("east (m)")
+        ax.set_title(title, loc="left")
+    axes[0].set_ylabel("north (m)")
+    axes[2].plot(*np.array(fleet.markers[3].hides).T, "x", color=INK, ms=7, mew=2)
+    fig.tight_layout()
+    save(fig, "targets")
+    off = np.abs(np.array(circling[50:]) - tracks[0].circle)     # the first 5 s are the way out to the circle
+    RESULTS["targets_circle_mean"], RESULTS["targets_circle_max"] = off.mean(), off.max()
+    RESULTS["targets_pair_height"] = np.array(at[1])[:, 2].max()
+    RESULTS["targets_pair_together"] = np.mean(np.array(tracks[1]._in_view) == 2) * 100
+    RESULTS["targets_hide_spent"], RESULTS["targets_hide_followed"] = len(at[2]) * 0.1, tracks[2].followed
+
+
 CROWD_DISTANCE = 3.0  # m, minimum distance in the random crowds
 
 
@@ -931,7 +970,8 @@ def main():
         RESULTS.update(json.loads(results_path.read_text()))
     figures = (fig_motor, fig_atmosphere, fig_ground_effect, fig_gusts, fig_free_fall, fig_integrators,
                fig_raw_instability, fig_roll_step, fig_bias, fig_hover, fig_wind_step, fig_circle,
-               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_crossing, fig_takeover, fig_crowds, fig_open_loop,
+               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_crossing, fig_takeover, fig_targets,
+               fig_crowds, fig_open_loop,
                fig_fleet_cost)
     wanted = set(sys.argv[1:])  # optional: names like "circle battery" to regenerate only those
     print("generating figures...")
@@ -982,6 +1022,8 @@ FORMATS = {
     "takeover_coverage_after": "{:.0f}", "takeover_tasks_finished": "{:.0f}", "takeover_tasks_dropped": "{:.0f}",
     "tracking_before": "{:.0f}", "tracking_total": "{:.0f}", "tracking_time": "{:.0f}",
     "tracking_distance": "{:.1f}", "tracking_closest": "{:.2f}",
+    "targets_circle_mean": "{:.2f}", "targets_circle_max": "{:.2f}", "targets_pair_height": "{:.1f}",
+    "targets_pair_together": "{:.0f}", "targets_hide_spent": "{:.0f}", "targets_hide_followed": "{:.0f}",
     "cost_fifty_positions": "{:.1f}", "open_loop_drift": "{:.1f}",
     "speed_fifty_drones": "{:.2f}", "fifty_drones_wait": "{:.0f}",
 }

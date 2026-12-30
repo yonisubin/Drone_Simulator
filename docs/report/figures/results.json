@@ -88,5 +88,11 @@
   "tracking_total": 60.19999999993785,
   "tracking_time": 125.19999999988961,
   "tracking_distance": 0.39168647714668936,
-  "tracking_closest": 3.6698638755268425
+  "tracking_closest": 3.6698638755268425,
+  "targets_circle_mean": 0.07448092308861838,
+  "targets_circle_max": 0.30431449541804323,
+  "targets_pair_height": 28.312413946531258,
+  "targets_pair_together": 95.76547231270358,
+  "targets_hide_spent": 138.20000000000002,
+  "targets_hide_followed": 12.19999999998258
 }

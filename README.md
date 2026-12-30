@@ -28,6 +28,7 @@ python -m venv .venv
 .venv/Scripts/python main.py --mode fleet                                        # plan a fleet on the setup screen, then watch it
 .venv/Scripts/python main.py --mode fleet --fleet fleets/crossing_scripts.yaml   # five drones, five scripts, avoiding each other
 .venv/Scripts/python main.py --mode fleet --fleet fleets/takeover_demo.yaml      # two drones fail, the others finish their tasks
+.venv/Scripts/python main.py --mode fleet --fleet fleets/targets_demo.yaml       # circling, following two targets, one that hides
 ```
 
 **[docs/USAGE.md](docs/USAGE.md) is the full guide:** every mode, key, option and file format.

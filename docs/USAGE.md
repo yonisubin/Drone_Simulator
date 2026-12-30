@@ -111,6 +111,7 @@ There are two ways to fly a fleet. In both, everything is decided before take-of
 | `... --fleet fleets/crossing_scripts.yaml` | The same for five drones with a script each, whose paths cross |
 | `... --fleet fleets/takeover_demo.yaml` | Two of five drones fail and the others take over their tasks |
 | `... --fleet fleets/tracking_demo.yaml` | A drone follows a walking hiker, fails, and another continues |
+| `... --fleet fleets/targets_demo.yaml` | One drone circles a tent, one stays between two hikers, one follows a hiker who hides |
 | `... --fleet fleets/survey_demo.yaml --headless` | Computes the flight without a window and saves it for later |
 
 (`...` stands for `.venv/Scripts/python main.py --mode fleet`.)
@@ -130,7 +131,7 @@ The left column holds the fleet's settings, the middle column one drone at a tim
 - **Save** writes `fleets/<name>.yaml`.
 - **SIMULATE AND WATCH** computes the whole flight, then plays it back. Any number of drones works (up to 999 on this screen).
 - `min gap` is the [minimum distance](#keeping-a-minimum-distance) between drones.
-- `failures` takes `A1: 28, A3: 40` or `random: 2`, as in a [fleet file](#when-a-drone-fails). `markers` takes places and walking paths.
+- `failures` takes `A1: 28, A3: 40` or `random: 2`, as in a [fleet file](#when-a-drone-fails). `markers` takes places and [walking paths](#markers-that-walk) with all their settings.
 - With the role `script`, every step has its own row. Type into the empty last row to add a step; clear a row to leave that step out. For a long script, a fleet file is easier.
 - A grey button means something is invalid; the reason is shown at the bottom.
 - The radio range, camera angle, time limit and loop rates can only be changed in the file.
@@ -207,7 +208,7 @@ Coordinates are world metres (x = east, y = north). Formations are `line`, `colu
 |---|---|---|
 | `survey: {area, lane, speed}` | Back-and-forth lanes over a rectangle | Percent of the ground its camera covered |
 | `search: {center, radius, lane, speed, expected}` | Expanding square, looking for `markers`; stops early once `expected` are found (0 = never) | What it found, when and where |
-| `track: {target, center, radius, lane, speed, duration}` | Searches like `search`, then stays above the marker named `target` (left out: the first one it sees) for `duration` seconds in view | Seconds followed, and how far away it was on average |
+| `track: {target, center, radius, lane, speed, duration, circle, ceiling}` | Searches like `search`, then [follows or circles](#following-and-circling) one or more markers for `duration` seconds in view | Seconds followed, how far away it was on average, and how often it saw all its targets |
 | `patrol: {perimeter, laps, speed}` | Laps around a polygon | Laps flown |
 | `relay: {position, speed, duration}` | Holds a point as a radio relay; duration 0 = until the others finish | Share of the time the others were in radio range |
 | `script: {steps, speed, altitude}` | Its own list of steps, [see below](#a-script-for-each-drone) | Steps done, and the result of each task |
@@ -225,12 +226,44 @@ markers:
   hiker: {path: [[25, 35], [-20, 45], [-25, 20]], speed: 1.2}
 ```
 
-A marker with a `path` walks along it and back again, for as long as the flight lasts. `speed` is 0.1 to 3 m/s, 1 if you leave it out. A marker has no height and doesn't react to the drones.
+A marker with a `path` walks along it and back again, for as long as the flight lasts. `speed` is 0.1 to 3 m/s, 1 if you leave it out. A marker has no height.
+
+It can also be less predictable, and react to the drones. All of these are optional:
+
+```yaml
+  carl: {path: [[45, 20], [30, 40]], speed: 1.2, vary: 0.4, pause: 5, notices: 14, runs: 2.5, hides: [[36, 26]]}
+```
+
+| Setting | Meaning |
+|---|---|
+| `vary` | How much the speed goes up and down, as a share of `speed`, 0 to 0.9. A new speed every 4 s |
+| `pause` | Seconds it stands still at every corner and at both ends |
+| `notices` | Distance in m at which it notices a flying drone and runs. The drone's height counts, so a drone higher than this is never noticed |
+| `runs` | Its running speed, up to 3 m/s. Twice `speed` if left out |
+| `hides` | Places it runs to, always the nearest. Once there, no camera can see it. Without any, it runs about in the open, within 10 m of its path |
+
+It walks on when no drone has been near for 5 s. After 30 s it comes out even with a drone overhead, and then ignores drones for 15 s. `runs` and `hides` need `notices`.
+
+#### Following and circling
+
+```yaml
+role: {track: {target: tent, center: [-30, 22], radius: 10, circle: 4.5, duration: 60}}   # circle something that stands still
+role: {track: {target: [anna, ben], center: [0, 25], radius: 16, ceiling: 30}}            # stay close to both
+```
+
+- `target` is one name or up to six. Left out, it is the first marker the drone sees.
+- `circle` is the radius of a circle around targets that stand still, flown with the nose towards the middle. While they walk, the drone stays above them. 0 means never circle. The camera has to keep the target in view, so from 10 m up the radius can be at most 4.8 m. A bigger one is refused, and the message names the limit.
+- With two targets the drone stays in the middle between them, and with more, where the farthest one is as near as possible.
+- If they don't fit into the view, it climbs, up to `ceiling` (default 30 m). In a formation it can't climb, because the height belongs to its layer.
+- If they don't fit even then, it flies back and forth between them.
+- `duration` counts seconds in view, averaged over the targets: seeing one of two for 10 s counts as 5 s.
 
 - A tracking drone only knows what cameras have seen. Any drone that has the target in view reports it to all trackers.
-- If the target gets out of view, the drone flies to where it should be by now, then looks around in a widening spiral.
+- If the target gets out of view, the drone flies to where it should be by now, then looks around in a widening spiral, there and around `center` in turn.
+- With several targets it looks for a lost one for 20 s, then follows the others and tries again later.
 - It gives up after flying its search pattern three times without finding the target.
-- `fleets/tracking_demo.yaml` is a complete example.
+- A target that hides at every approach is hard to follow: the drone can only wait for it to come out. Fly higher than `notices` to stay unnoticed.
+- `fleets/tracking_demo.yaml` and `fleets/targets_demo.yaml` are complete examples.
 
 #### When a drone fails
 

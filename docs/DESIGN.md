@@ -177,7 +177,7 @@ src/dronesim/
   fleet/
     config.py        fleet files → validated dataclasses, and back
     formations.py    slot geometry and slot assignment
-    roles.py         survey, search, track, patrol, relay, script
+    roles.py         survey, search, track (follow, circle), patrol, relay, script
     simulation.py    FleetSimulation: drones in lockstep, collisions
     avoidance.py     drones keep a minimum distance by radio (ORCA)
     coordinator.py   the one controller: missions, syncs, supervision
@@ -629,6 +629,10 @@ It was tested with 25 random fleets with two or three failures each. All finishe
 
 **Tracking.** Markers may walk along a path (`physics/payload.py`). The camera reports an offset from the drone, so what the coordinator knows about the target includes the drone's own position error. `Track` smooths these sightings into a position and velocity (an alpha-beta filter) and flies with both as target and feed-forward. For 10 s without a sighting it flies on to where the target should be, then searches in a widening spiral. Sightings by any drone reach all trackers, so a new drone starts from the last known position instead of searching again.
 
+**Several targets, and circling.** The drone aims for the centre of the smallest circle around all targets (`roles._middle`), which is the point whose farthest target is nearest: the midpoint for two. The circle's radius also gives the height it needs to see them all, `h = r · 1.2 / tan(fov/2)`; it climbs up to `ceiling`. Beyond that it flies to whichever target it hasn't seen for longest. When all targets have stood still in view for a few seconds, it circles that point with velocity and centripetal acceleration as feed-forward, nose inwards. The point on the circle waits while the drone is more than 1 m from it.
+
+**Targets that react.** `physics/payload.MovingMarker` moves a marker step by step, because it can depend on where the drones are: it runs from a near drone, hides, and comes out again. Its randomness is seeded by the fleet, so stage 2, which has the same drone positions, repeats the same walk without logging anything extra. The position log does store where every marker was, since the replay only jumps between positions. The coordinator never learns that a target hides; it only stops getting sightings.
+
 **Speed.** Two changes made fleets about three times cheaper: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
 
 **Two stages, then playback.** Fleets are never simulated while someone watches, so their size and the computer's speed don't affect what is shown. Computing has two stages:
@@ -699,5 +703,5 @@ Visual correctness, which no unit test can check, was verified by running the vi
 - **Python performance:** the full stack costs about 0.17 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control) and 0.7 s for eight (500/250 Hz), measured in a Linux container. That's comfortable for flying one drone in real time, but nowhere near a compiled simulator. Fleets are computed first for that reason, and the wait grows with drones × flight time.
 - **Avoidance is local.** It looks 4 s ahead and doesn't plan routes, so it isn't globally optimal, and in a space too small for all drones the minimum distance could still be undercut, although no tested crowd did. Radio messages arrive instantly and are never lost within range. Falling drones are not avoided.
 - **Taking over ignores the battery** of the drone it picks, and doesn't work in a formation. Interrupted circles, flips and hovers of a script start again.
-- **Markers** walk a fixed path and don't react. A camera never confuses two of them.
+- **Markers** react to drones by a few fixed rules and don't learn. They know nothing about drones they haven't noticed. A camera never confuses two of them, and terrain never blocks its view. A target that hides at every approach defeats the tracker for most of the time, since the drone doesn't try to stay out of its sight.
 - **Python missions are fixed lists**, built before takeoff; they can't make decisions mid-flight.
