@@ -47,6 +47,7 @@ python -m venv .venv
 | `docs/USAGE.md` | How to use everything: modes, keys, options, file formats, troubleshooting |
 | `docs/Drone_Sim_Report.pdf` | Full project report (LaTeX source in `docs/report/`): theory, models, derivations, results, citations |
 | `docs/DESIGN.md` | The architecture, the engineering decisions behind it, and the physics and control theory the code implements |
+| [`docs/repo_map.html`](docs/repo_map.html) | A clickable map of every module, class and function, and who uses whom. Download it and open it in a browser |
 | `docs/PLAN.md` | The staged development plan |
 | `CLAUDE.md` | Conventions for contributors |
 

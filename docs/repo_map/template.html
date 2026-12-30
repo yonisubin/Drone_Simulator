@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Drone simulator code map</title>
+<meta name="claude:search" content="Interactive code map of a Python quadcopter simulator. It draws the control loop, every module, class and function, and which functions use which classes. Click anything to see its connections; search the full list; read the file tree. Architecture diagram, dependency graph, repo map.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#000,#f7efec);--dim:light-dark(#5c5552,#b3a7a2);--line:light-dark(#d9d3d0,#40342f);--box:light-dark(#f6f2f0,#1f1714);--red:#ff4a1c;--redink:light-dark(#b52a05,#ff7a57)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(28px,4vw,40px)}h3{font-size:21px}
+p{max-width:68ch;margin:10px 0}
+.band{padding:clamp(26px,3.5vw,52px) max(16px,calc((100vw - 1320px)/2))}
+.hero{background:var(--red);color:#000}
+.hero a{color:#000}nav{display:flex;gap:20px;overflow-x:auto;margin-top:16px;font-weight:600}nav a{flex:none;padding:10px 0}
+.scroll{overflow-x:auto}.loop{min-width:860px;width:100%;display:block}
+.loop text{font:600 14px "Instrument Sans",sans-serif}.loop .t{font:800 21px "Sofia Sans Condensed",sans-serif}.loop .s{font-weight:400}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.map{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:26px;align-items:start;margin-top:20px;position:relative}
+#boxes{position:relative}
+.dir{border-top:3px solid var(--ink);padding:10px 0 22px}
+.dir>p{margin:2px 0 10px;color:var(--dim)}
+.mods{columns:3 215px;column-gap:12px}
+.mod{break-inside:avoid;background:var(--box);padding:9px 10px 11px;margin-bottom:12px}
+.mod .head{font-weight:600;min-height:28px}.mod .head small{color:var(--dim);font-weight:400}
+.pill{font-size:13.5px;line-height:1.25;padding:4px 7px;margin:3px 3px 0 0;border:1px solid var(--line);background:var(--bg);display:inline-block}
+.pill.c{font-weight:600;border-color:var(--ink)}
+.has .pill,.has .head{color:var(--dim)}.has .pill.c{border-color:var(--line)}
+.has .pill.out{color:var(--ink);background:light-dark(#ffd9ce,#5a2110);border-color:var(--red)}
+.has .pill.in{background:var(--ink);color:var(--bg)}
+.pill.in.out{box-shadow:inset 0 -5px var(--red)}
+.sel,.pill.sel{background:var(--red)!important;color:#000!important;border-color:var(--red)}
+#wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.pill,.dir h3,.dir>p,.head{position:relative;z-index:1}
+#panel{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;background:var(--box);border-top:8px solid var(--red);padding:14px 16px}
+#panel p{margin:6px 0}#panel h4{margin:16px 0 4px;font-size:16px}
+#panel ul,.who{list-style:none;margin:0;padding:0;font-size:14.5px}#panel li{padding:4px 0;border-top:1px solid var(--line)}
+#panel li button,.who button,ol button{font-weight:600;text-decoration:underline;text-decoration-color:var(--red);text-underline-offset:3px}
+small,.dim{color:var(--dim)}small{font-size:13.5px}
+.key{display:inline-block;width:13px;height:13px;margin-right:6px;vertical-align:-1px;border:1px solid var(--red)}
+.find{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+input{font:inherit;color:inherit;background:var(--bg);border:2px solid var(--ink);padding:9px 12px;width:min(420px,100%);min-height:44px}
+.flows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px;margin-top:20px}
+ol{margin:12px 0 0;padding-left:22px}ol li{padding:5px 0}ol li::marker{font-weight:600;color:var(--redink)}
+.row{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:4px 28px;border-top:1px solid var(--line);padding:12px 0;content-visibility:auto;contain-intrinsic-size:auto 110px}
+.row b button{font-size:17px}.who div{padding:2px 0}.who i{font-style:normal;color:var(--dim)}
+.group{margin-top:30px;border-top:3px solid var(--ink);padding:10px 0}
+.tree{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 40px;margin-top:20px}
+.tree section{border-top:3px solid var(--ink);padding:8px 0 18px}.tree dl{margin:0}.tree dt{font-weight:600;overflow-wrap:anywhere;margin-top:8px}.tree dd{margin:0;color:var(--dim);font-size:15px}
+a{color:var(--redink)}
+@media(max-width:1000px){.map{grid-template-columns:minmax(0,1fr)}#panel{bottom:0;top:auto;max-height:44vh;z-index:2;box-shadow:0 -6px 24px #0005}.flows,.tree{grid-template-columns:minmax(0,1fr)}.mods{columns:2 160px}}
+@media(max-width:620px){.row{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header class="band hero">
+<h1>How the drone simulator is built</h1>
+<p>Everything turns around one loop. Software that flies the drone never sees where it really is, only what its sensors say, just like on a real drone.</p>
+<div class="scroll"><svg class="loop" viewBox="0 0 1240 470" role="img" aria-label="Pilots give a setpoint to the firmware, the firmware gives motor commands to the physics, the physics give sensor readings back. The viewer and the recorders only read.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>
+<g fill="none" stroke="#000" stroke-width="3">
+<path d="M280 215H386" marker-end="url(#a)"/><path d="M680 215H796" marker-end="url(#a)"/>
+<path d="M940 305V352H546V309" marker-end="url(#a)"/><path d="M1080 305V376" marker-end="url(#a)"/>
+<path d="M145 105V141" marker-end="url(#a)"/><path d="M930 125V62H284" marker-end="url(#a)"/></g>
+<g><rect x="10" y="20" width="270" height="85"/><rect x="10" y="145" width="270" height="160"/><rect x="390" y="125" width="290" height="180"/><rect x="800" y="125" width="430" height="180"/><rect x="800" y="380" width="430" height="80" fill="none" stroke="#000" stroke-width="3"/></g>
+<g fill="#fff"><text class="t" x="26" y="50">fleet/ Coordinator</text><text class="s" x="26" y="72">one plan for all drones,</text><text class="s" x="26" y="91">one mission for each</text>
+<text class="t" x="26" y="177">control/ Who flies</text><text class="s" x="26" y="203">ManualPilot: the keyboard</text><text class="s" x="26" y="226">MissionRunner: a list of steps</text><text class="s" x="26" y="249">FleetRunner: the same, and keeps</text><text class="s" x="26" y="268">clear of other drones</text>
+<text class="t" x="406" y="157">firmware/ FlightController</text><text class="s" x="406" y="183">Estimator: where am I?</text><text class="s" x="406" y="206">Pid: how hard to push and turn?</text><text class="s" x="406" y="229">Mixer: what must each motor do?</text><text class="s" x="406" y="276">knows the airframe from FirmwareParams</text>
+<text class="t" x="816" y="157">physics/ PhysicsWorld</text><text class="s" x="816" y="183">Environment: air density, wind, drag, gravity</text><text class="s" x="816" y="206">MotorArray, Battery: thrust and torque</text><text class="s" x="816" y="229">RigidBody: position, speed, attitude, ground</text><text class="s" x="816" y="252">SensorSuite: true state in, noisy readings out</text><text class="s" x="816" y="275">payload: what cameras see, who is in radio range</text></g>
+<g><text x="292" y="203">Setpoint</text><text x="690" y="180">4 motor</text><text x="690" y="199">commands</text><text x="564" y="344">SensorReadings (hal.py), 500 times a second</text><text x="1092" y="346">true state, read only</text><text x="400" y="52">FleetObservation: markers seen and radio links, 5 times a second</text><text x="164" y="126">Mission</text>
+<text class="t" x="816" y="412">viz/ and recorders</text><text class="s" x="816" y="438">DroneViewer, FleetViewer, TelemetryRecorder</text>
+<text class="t" x="10" y="412">sim.py Simulation.step turns the loop</text><text class="s" x="10" y="438">Physics 1000 times a second, firmware every second time. In fleets 500 and 250.</text></g>
+</svg></div>
+<nav><a href="#map">Map</a><a href="#order">What runs when</a><a href="#classes">Who touches which class</a><a href="#files">Files</a></nav>
+</header>
+
+<main>
+<section class="band" id="map"><h2>Every module, class and function</h2>
+<p>Outlined in dark: classes. The rest are functions. Click one to see its connections; click a module's name for the whole module.</p>
+<div class="find"><input id="find" type="search" placeholder="Find a class, function or method" aria-label="Find a class, function or method"><span class="dim" id="hits"></span></div>
+<div class="map"><div id="boxes"></div><aside id="panel" aria-live="polite"></aside></div></section>
+
+<section class="band" id="order" style="background:var(--box)"><h2>What runs when</h2>
+<div class="flows">
+<div><h3>One tick of the loop</h3><ol>
+<li><button data-q="Simulation.step"></button> starts it. The steps up to the mixer run only when the firmware is due.</li>
+<li><button data-q="SensorSuite.sample"></button> turns the true state into readings with noise.</li>
+<li><button data-q="MissionRunner.tick"></button> or <button data-q="ManualPilot.tick"></button> gets them and updates the estimate with <button data-q="Estimator.update"></button>.</li>
+<li>The current step, such as <button data-q="Goto.update"></button>, writes the setpoint and says whether it is done.</li>
+<li><button data-q="FlightController.control"></button> goes from position to speed to tilt to turning force. <button data-q="Pid.update"></button> does the speed and the turning.</li>
+<li><button data-q="Mixer.commands"></button> gives 4 motor commands between 0 and 1.</li>
+<li><button data-q="PhysicsWorld.step"></button> applies wind and drag, then <button data-q="MotorArray.step"></button> and <button data-q="RigidBody.step"></button> move the drone.</li></ol></div>
+<div><h3>One drone in the window</h3><ol>
+<li><button data-q="parse_args"></button> reads the command line, <button data-q="load_config"></button> the settings.</li>
+<li><button data-q="manual_simulation"></button> or <button data-q="mission_simulation"></button> puts the drone, its flight controller and its pilot together. <button data-q="load_mission"></button> reads the mission file.</li>
+<li><button data-q="run_viewer"></button> opens the window.</li>
+<li>For every picture, <button data-q="DroneViewer.update"></button> passes on the held keys and calls <button data-q="FixedStepLoop.advance"></button>, which does as many ticks as time has passed.</li>
+<li><button data-q="DroneModel.sync"></button>, <button data-q="Hud.sync"></button> and <button data-q="CameraRig.update"></button> show the new state.</li>
+<li><button data-q="TelemetryRecorder.maybe_record"></button> writes it down. <button data-q="ReplaySimulation"></button> can play it back.</li>
+<li>Without a window, <button data-q="fly_mission_headless"></button> does the same as fast as it can.</li></ol></div>
+<div><h3>A fleet, computed first and then shown</h3><ol>
+<li><button data-q="load_fleet"></button> or the setup screen (<button data-q="SetupForm"></button>, drawn by <button data-q="SetupScreen"></button>) gives a <button data-q="FleetConfig"></button>.</li>
+<li><button data-q="build_fleet"></button> makes the <button data-q="Coordinator"></button> with a <button data-q="FleetRunner"></button> per drone, and a <button data-q="FleetSimulation"></button> with a full simulation per drone.</li>
+<li>Stage 1: <button data-q="FleetRun.work"></button> flies it. Each role's <button data-q="Role.steps"></button> gives the steps, <button data-q="Coordinator.observe"></button> gets what the drones see, <button data-q="safe_velocity"></button> keeps them apart, and <button data-q="MotorLogRecorder"></button> logs every motor command.</li>
+<li>Stage 2: <button data-q="PositionRun.work"></button> repeats the flight from the motor commands alone and logs where every drone was.</li>
+<li><button data-q="FleetReplay"></button> plays that log in the <button data-q="FleetViewer"></button>. <button data-q="FleetApp.update"></button> leads from one part to the next.</li></ol></div>
+</div></section>
+
+<section class="band" id="classes"><h2>Which functions touch which classes</h2>
+<p>“Makes” creates an object of the class. “Calls” runs its methods. “Uses data” reads or sets its fields or properties. “Names” only mentions it, for example as a type or base class. A class's use of itself is left out.</p>
+<div class="find"><input id="filter" type="search" placeholder="Filter by class, function or file" aria-label="Filter the list"><span class="dim" id="count"></span></div>
+<div id="list"></div></section>
+
+<section class="band" id="files" style="background:var(--box)"><h2>What is in which file</h2><div class="tree" id="tree"></div>
+<p class="dim">The links were read from the code and completed with calls recorded while the program and its tests ran. Rebuild this page with docs/repo_map/build.py after changing the code. A function that is only reached through a branch that didn't run, and whose type the reader couldn't tell, can be missing.</p></section>
+</main>
+<script>
+{
+const D=/*DATA*/null;
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const DIRS=[["","Start here","The programs you run. main.py picks the mode."],
+["src/dronesim","The loop and what goes around it","Settings, the simulation loop, running without a window, recording and replaying."],
+["src/dronesim/control","Who flies","Keyboard, missions, live tuning and the setup form. No graphics in here."],
+["src/dronesim/firmware","The flight controller","What would run on the drone's own chip. It never imports physics."],
+["src/dronesim/physics","The world","What really happens to the drone, and what its sensors make of it. It never imports firmware or viz."],
+["src/dronesim/fleet","Many drones","One controller for all, their roles, keeping apart, and the two logs."],
+["src/dronesim/viz","The picture","Everything drawn with Ursina. It reads the state and never changes the timing."]];
+const dir=p=>p.includes("/")?p.slice(0,p.lastIndexOf("/")):"",file=p=>p.slice(p.lastIndexOf("/")+1);
+const all={},byName={},base=k=>{const[p,q]=k.split(":");return p+":"+q.split(".")[0]};
+for(const m of D.modules){all[m.p+":"]={kind:"module",p:m.p,n:file(m.p),d:m.d,m};
+ for(const c of m.c){all[m.p+":"+c.n]={kind:"class",p:m.p,...c};for(const f of c.m)all[m.p+":"+c.n+"."+f.n]={kind:"method",p:m.p,...f,n:c.n+"."+f.n}}
+ for(const f of m.f)all[m.p+":"+f.n]={kind:"function",p:m.p,...f}}
+for(const k in all)(byName[all[k].n]??=k);
+const HOW={makes:"makes",calls:"calls",data:"uses data",names:"names"};
+const how=h=>Object.keys(HOW).map(w=>{const l=h.filter(x=>x[0]===w);if(!l.length)return"";const n=l.map(x=>x[1]).filter(Boolean);return HOW[w]+(n.length?" "+n.join(", "):"")}).filter(Boolean).join("; ");
+const btn=(k,t)=>`<button data-k="${esc(k)}">${esc(t||all[k].n||file(all[k].p))}</button>`;
+const label=k=>k.endsWith(":")?file(all[k].p)+" (when loaded)":all[k].n;
+const within=(k,sel)=>sel.endsWith(":")?k.startsWith(sel):k===sel||k.startsWith(sel+".");
+
+$("boxes").innerHTML=DIRS.map(([d,t,s])=>`<section class="dir"><h3>${t} <small>${d?d+"/":"top folder"}</small></h3><p>${s}</p><div class="mods">`+
+ D.modules.filter(m=>dir(m.p)===d).map(m=>`<div class="mod"><button class="head" data-k="${m.p}:">${file(m.p)} <small>${m.k} lines</small></button><div>`+
+ m.c.map(c=>`<button class="pill c" data-k="${m.p}:${c.n}">${c.n}</button>`).join("")+m.f.map(f=>`<button class="pill" data-k="${m.p}:${f.n}">${f.n}</button>`).join("")+`</div></div>`).join("")+`</div></section>`).join("")+`<svg id="wires" aria-hidden="true"></svg>`;
+const pills={};for(const b of $("boxes").querySelectorAll("[data-k]"))pills[b.dataset.k]=b;
+let sel="",ins=[],outs=[];
+function wires(){const o=$("boxes").getBoundingClientRect(),at=k=>{const r=(pills[k]||pills[k.split(":")[0]+":"]).getBoundingClientRect();return[r.left+r.width/2-o.left,r.top+r.height/2-o.top,r]};
+ const[x,y]=at(base(sel));let s="";
+ for(const[list,c]of[[ins,"var(--ink)"],[outs,"var(--red)"]])for(const k of new Set(list)){const[a,b]=at(k);if(a===x&&b===y)continue;s+=`<path d="M${x} ${y}C${x} ${(y+b)/2} ${a} ${(y+b)/2} ${a} ${b}" fill="none" stroke="${c}" stroke-width="1.6" opacity=".55"/>`}
+ $("wires").innerHTML=s}
+function show(k,scroll){if(!all[k])return;sel=k;const x=all[k],i=D.links.filter(([a,b])=>within(b,base(k)===k||k.endsWith(":")?k:"-")&&!within(a,k)),
+ o=D.links.filter(([a,b])=>within(a,k)&&!within(b,k));
+ const mi=x.kind==="method"?D.links.filter(([a,b,h])=>b===base(k)&&h.some(z=>z[1]===x.n.split(".")[1])):i;
+ ins=mi.map(l=>base(l[0]));outs=o.map(l=>base(l[1]));
+ $("boxes").classList.add("has");for(const q in pills){pills[q].classList.remove("sel","in","out")}
+ for(const q of ins)pills[q]?.classList.add("in");for(const q of outs)pills[q]?.classList.add("out");
+ const p=pills[base(k)];p.classList.remove("in","out");p.classList.add("sel");
+ const src=x.l?`<a href="${D.url}${x.p}#L${x.l}">${x.p}:${x.l}</a>`:`<a href="${D.url}${x.p}">${x.p}</a>`;
+ const kids=x.kind==="class"?x.m:[];
+ const group=(l,side)=>{const g={};for(const e of l)(g[e[side]]??=[]).push(...e[2]);return Object.entries(g).map(([q,h])=>`<li>${btn(q,label(q))} <small>${esc(how(h))}</small></li>`).join("")};
+ $("panel").innerHTML=`<h3>${esc(x.n)}</h3><small>${x.kind}${x.b?.length?" based on "+esc(x.b.join(", ")):""}, ${src}</small>${x.d?`<p>${esc(x.d)}</p>`:""}`+
+ (x.f?.length?`<p><small>Fields: ${esc(x.f.join(", "))}</small></p>`:"")+
+ `<h4><i class="key" style="background:var(--ink);border-color:var(--ink)"></i>Used by</h4><ul>${group(mi,0)||"<li class=dim>Nothing in the program itself: only by tests, or by you from the command line.</li>"}</ul>`+
+ `<h4><i class="key" style="background:light-dark(#ffd9ce,#5a2110)"></i>Uses</h4><ul>${group(o,1)||"<li class=dim>Nothing else in this project.</li>"}</ul>`+
+ (kids.length?`<h4>Methods</h4><ul>${kids.map(f=>`<li>${btn(k+"."+f.n,f.n)}${f.d?` <small>${esc(f.d)}</small>`:""}</li>`).join("")}</ul>`:"");
+ $("panel").scrollTop=0;wires();if(scroll)p.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}
+
+for(const b of document.querySelectorAll("[data-q]")){b.textContent=b.dataset.q;b.dataset.k=byName[b.dataset.q]}
+$("list").innerHTML=DIRS.map(([d,t])=>{const cs=D.modules.filter(m=>dir(m.p)===d).flatMap(m=>m.c.map(c=>[m,c]));if(!cs.length)return"";
+ return`<div class="group"><h3>${t} <small>${d}/</small></h3></div>`+cs.map(([m,c])=>{const k=m.p+":"+c.n,l=D.links.filter(([a,b])=>b===k&&!within(a,k)),g={};
+ for(const[a,,h]of l)(g[a.split(":")[0]]??=[]).push([a,h]);
+ return`<div class="row"><div><b>${btn(k)}</b><br><small>${file(m.p)}${c.b.length?", based on "+esc(c.b.join(", ")):""}</small>${c.d?`<br><small>${esc(c.d)}</small>`:""}</div><div class="who">${Object.entries(g).map(([p,x])=>`<div><i>${file(p)}:</i> ${x.map(([a,h])=>`${btn(a,a.endsWith(":")?"when loaded":all[a].n)} <small>${esc(how(h))}</small>`).join(", ")}</div>`).join("")||"<div class=dim>Only used inside its own class, or by tests</div>"}</div></div>`}).join("")}).join("");
+const rows=[...document.querySelectorAll(".row")].map(r=>[r,r.textContent.toLowerCase()]);
+$("filter").oninput=()=>{const q=$("filter").value.trim().toLowerCase();let n=0;for(const[r,t]of rows){r.hidden=!t.includes(q);r.style.display=r.hidden?"none":"";n+=!r.hidden}$("count").textContent=q?`${n} of ${rows.length} classes`:`${rows.length} classes`};$("filter").oninput();
+const keys=Object.keys(all).filter(k=>!k.endsWith(":"));
+$("find").oninput=()=>{const q=$("find").value.trim().toLowerCase();if(!q){$("hits").textContent="";return}
+ const f=keys.filter(k=>all[k].n.toLowerCase().includes(q)).sort((a,b)=>all[a].n.length-all[b].n.length);$("hits").textContent=f.length?`${f.length} found`:"Nothing by that name";if(f.length)show(f[0])};
+$("find").onkeydown=e=>{if(e.key==="Enter"&&sel)show(sel,true)};
+document.addEventListener("click",e=>{const b=e.target.closest("[data-k]");if(b)show(b.dataset.k,!b.closest("#boxes"))});
+
+const mods=d=>D.modules.filter(m=>dir(m.p)===d).map(m=>[file(m.p),m.d||"Package"]);
+const T=[["Top folder",[...mods(""),["README.md","What the project is and how to start it"],["CLAUDE.md","Rules and background for whoever, or whatever, changes the code"],["pyproject.toml, requirements.txt","What has to be installed; test settings"]]],
+["config/",[["drone_default.yaml","The settings of the drone, motors, air, sensors and controller gains"]]],
+["missions/",[["demo.yaml","A tour of every kind of step"],["windy_survey.yaml","Lanes over a field in strong wind, at 1500 m"],["square.py","The same idea written in Python"]]],
+["fleets/",[["survey_demo.yaml","Four drones in a wedge: survey, search, patrol, relay"],["box_of_eight.yaml","Eight drones in a box"],["crossing_scripts.yaml","Five scripts with crossing paths, and the drones avoid each other"],["takeover_demo.yaml","Two drones fail and the others finish their tasks"],["tracking_demo.yaml","Following a hiker who walks"],["targets_demo.yaml","Circling, following two targets, and one that hides"]]],
+["docs/",[["USAGE.md","How to use everything"],["DESIGN.md","Why it is built this way, with the equations"],["PLAN.md","The original plan in stages"],["Drone_Sim_Report.pdf","The full report"],["report/","Its LaTeX source. figures/make_figures.py makes every figure and measured number"],["repo_map.html","This page. repo_map/ holds what builds it"]]],
+...DIRS.slice(1).map(([d])=>[d+"/",mods(d)]),
+["tests/",Object.entries(D.tests).map(([n,[d,u]])=>[n,(d?d+" ":"")+(u.length?"Tests "+u.map(file).join(", "):"")])]];
+$("tree").innerHTML=T.map(([d,l])=>`<section><h3>${d}</h3><dl>${l.map(([n,t])=>`<dt>${esc(n)}</dt><dd>${esc(t)}</dd>`).join("")}</dl></section>`).join("");
+show(byName.Simulation);
+const ro=new ResizeObserver(()=>wires());ro.observe($("boxes"));document.fonts?.ready.then(wires);
+}
+</script></body></html>
