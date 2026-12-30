@@ -130,6 +130,6 @@ class Hud:
         self.help.text = self.help_text
 
         motors = world.drone.motors
-        self.bars.sync(sim.motor_command, motors.omega, motors.cfg.omega_max, motors.rpm)
+        self.bars.sync(sim.motor_command, motors.omega, motors.omega_max, motors.rpm)
         for backdrop in self.backdrops:
             backdrop.sync()

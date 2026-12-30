@@ -16,8 +16,7 @@ from dronesim.control.tuning import TuningPanel, build_tuning_params
 from dronesim.firmware import FlightController, firmware_params
 from dronesim.headless import fly_mission_headless
 from dronesim.math3d import quat_conjugate, quat_multiply
-from dronesim.physics.rigid_body import RigidBodyState
-from dronesim.physics.world import PhysicsWorld
+from dronesim.physics import PhysicsWorld, RigidBodyState
 from dronesim.sim import Simulation, TimedCommandSequence
 from dronesim.telemetry import COLUMNS, TelemetryRecorder, load_telemetry
 

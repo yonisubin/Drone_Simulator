@@ -17,9 +17,7 @@ import numpy as np
 
 from dronesim.config import DroneConfig
 from dronesim.hal import SensorReadings
-from dronesim.physics.rigid_body import RigidBodyState
-from dronesim.physics.sensors import SensorSuite
-from dronesim.physics.world import PhysicsWorld
+from dronesim.physics import PhysicsWorld, RigidBodyState, SensorSuite
 
 # Longest wall-clock frame we try to catch up on. Slower frames make the sim run slower than
 # real time instead of piling up physics work (avoids the "spiral of death").
@@ -58,7 +56,7 @@ class TimedCommandSequence:
 class FixedStepLoop:
     """Turns wall-clock frames, or a requested duration, into whole physics ticks.
 
-    Subclasses provide `dt` and `step()`.
+    Subclasses provide `dt` and `run()`.
     """
 
     dt: float
@@ -68,8 +66,12 @@ class FixedStepLoop:
         self.paused = False
         self._accumulator = 0.0
 
-    def step(self) -> None:
+    def run(self, ticks: int) -> None:
+        """Advance by whole physics ticks."""
         raise NotImplementedError
+
+    def step(self) -> None:
+        self.run(1)
 
     def advance(self, real_dt: float) -> int:
         """Advance by a frame of wall-clock time. Returns the number of physics ticks run."""
@@ -77,15 +79,13 @@ class FixedStepLoop:
             return 0
         self._accumulator += min(real_dt, MAX_FRAME_TIME) * self.time_scale
         n = int(self._accumulator / self.dt)
-        for _ in range(n):
-            self.step()
+        self.run(n)
         self._accumulator -= n * self.dt
         return n
 
     def run_for(self, seconds: float) -> None:
         """Headless: run a fixed amount of simulated time as fast as possible."""
-        for _ in range(round(seconds / self.dt)):
-            self.step()
+        self.run(round(seconds / self.dt))
 
 
 class Simulation(FixedStepLoop):
@@ -103,6 +103,7 @@ class Simulation(FixedStepLoop):
         self.world = PhysicsWorld(cfg, self.initial_state, seed)
         self.sensors = SensorSuite(cfg.sensors, sensor_seed)
         self.control_dt = 1.0 / cfg.sim.firmware_hz
+        self._divider = cfg.sim.firmware_divider
         self.reset()
 
     def reset(self) -> None:
@@ -121,13 +122,20 @@ class Simulation(FixedStepLoop):
     def time(self) -> float:
         return self.world.time
 
-    def step(self) -> None:
-        """One physics tick, running the control loop first when it is due."""
-        if self.steps % self.cfg.sim.firmware_divider == 0:
-            self.last_readings = self.sensors.sample(self.world) if self.with_sensors else None
-            command = self.source.tick(self.world.time, self.control_dt, self.last_readings)
-            self.motor_command = np.clip(np.asarray(command, dtype=float), 0.0, 1.0)
-            if self.command_steps:
-                self.motor_command = np.rint(self.motor_command * self.command_steps) / self.command_steps
-        self.world.step(self.motor_command)
-        self.steps += 1
+    def run(self, ticks: int) -> None:
+        """Physics ticks, with the control loop before every one where it is due."""
+        divider, end = self._divider, self.steps + ticks
+        while self.steps < end:
+            since_control = self.steps % divider
+            if since_control == 0:
+                self._control()
+            n = min(divider - since_control, end - self.steps)
+            self.world.step(self.motor_command, n)
+            self.steps += n
+
+    def _control(self) -> None:
+        readings = self.sensors.sample(self.world) if self.with_sensors else None
+        command = np.asarray(self.source.tick(self.world.time, self.control_dt, readings), dtype=float)
+        self.motor_command = np.minimum(np.maximum(command, 0.0), 1.0)
+        if self.command_steps:
+            self.motor_command = np.rint(self.motor_command * self.command_steps) / self.command_steps

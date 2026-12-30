@@ -1,4 +1,4 @@
-"""Quaternion and rotation helpers shared by physics and firmware.
+"""Quaternion and rotation helpers for the Python code; the C++ code has its own in firmware/math3d.hpp.
 
 Conventions:
 - Quaternions are numpy arrays [w, x, y, z], unit length, rotating body -> world.
@@ -21,19 +21,6 @@ def _floats(v):
     return v.tolist() if isinstance(v, np.ndarray) else v
 
 
-def cross3(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """a x b for two plain 3-vectors (np.cross is far slower because it handles any shape)."""
-    ax, ay, az = _floats(a)
-    bx, by, bz = _floats(b)
-    return np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
-
-
-def quat_normalize(q: np.ndarray) -> np.ndarray:
-    w, x, y, z = _floats(q)
-    n = math.sqrt(w * w + x * x + y * y + z * z)
-    return np.array([w / n, x / n, y / n, z / n])
-
-
 def quat_multiply(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     aw, ax, ay, az = _floats(a)
     bw, bx, by, bz = _floats(b)
@@ -52,18 +39,6 @@ def quat_to_rotmat(q: np.ndarray) -> np.ndarray:
         [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
         [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
         [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
-    ])
-
-
-def quat_derivative(q: np.ndarray, omega_body: np.ndarray) -> np.ndarray:
-    """dq/dt for angular velocity expressed in the body frame."""
-    w, x, y, z = _floats(q)
-    p, q_, r = _floats(omega_body)
-    return np.array([
-        0.5 * (-x * p - y * q_ - z * r),
-        0.5 * (w * p + y * r - z * q_),
-        0.5 * (w * q_ - x * r + z * p),
-        0.5 * (w * r + x * q_ - y * p),
     ])
 
 

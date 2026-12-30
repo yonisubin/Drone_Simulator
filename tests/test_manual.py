@@ -7,7 +7,7 @@ from conftest import HOME_WAIT, flight_config
 from dronesim.control.manual import ManualPilot
 from dronesim.firmware import FlightController, firmware_params
 from dronesim.math3d import quat_to_euler, tilt_angle
-from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.physics import RigidBodyState
 from dronesim.sim import Simulation
 
 CFG = flight_config()

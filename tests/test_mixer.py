@@ -3,7 +3,7 @@ import pytest
 
 from dronesim.config import load_config
 from dronesim.firmware import Mixer, firmware_params
-from dronesim.physics.motor import MotorArray
+from dronesim.physics import MotorArray
 
 CFG = load_config()
 AF = firmware_params(CFG).airframe

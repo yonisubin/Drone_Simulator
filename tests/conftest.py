@@ -6,7 +6,7 @@ import numpy as np
 
 from dronesim.config import DroneConfig, load_config
 from dronesim.firmware import FlightController, Setpoint, firmware_params
-from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.physics import RigidBodyState
 from dronesim.sim import Simulation
 
 HOME_WAIT = 2.5  # s, enough for the estimator's home calibration (GPS at 10 Hz x 20 samples)

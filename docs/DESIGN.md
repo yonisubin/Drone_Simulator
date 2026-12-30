@@ -64,7 +64,7 @@ The solid arrows form a closed loop, like the real thing: motors move the body, 
 
 The code is split into three layers that mirror real hardware.
 
-**Physics** (`src/dronesim/physics/`) is the real world: the airframe as a rigid body, the motors and props, the atmosphere and wind, the ground, the battery, and the **sensor hardware**. It is the only place where the "true" state of the drone exists.
+**Physics** (`physics/`, C++) is the real world: the airframe as a rigid body, the motors and props, the atmosphere and wind, the ground, the battery, and the **sensor hardware**. It is the only place where the "true" state of the drone exists. `src/dronesim/physics/` makes it available to Python.
 
 **Firmware** (`firmware/`, C++) is the code that would run on the flight-controller chip: the state estimator, the PID controllers, the mixer, the flight-mode logic, and the rule by which drones avoid each other. `src/dronesim/firmware/` makes it available to Python.
 
@@ -77,13 +77,13 @@ The two halves meet at one narrow boundary, `hal.py` (hardware abstraction layer
 
 These import rules are enforced by convention and covered by tests:
 
-- physics never imports firmware or viz;
+- physics never imports firmware or viz (the C++ of both shares only `firmware/math3d` and the format of the sensor readings);
 - firmware never imports physics;
 - `control/` never imports the UI toolkit.
 
 ### 2.2 Why the sensors live on the physics side
 
-The original plan put sensors in `firmware/`. They ended up in `physics/sensors.py`.
+The original plan put sensors in `firmware/`. They ended up in `physics/sensor_suite.cpp`.
 
 The reason is that **a sensor model needs the truth to produce a reading**. A gyro model takes the true angular rate and adds bias and noise. If that code sat in the firmware package, the firmware package would hold the true state, and the "firmware never sees the truth" rule would depend on discipline instead of structure.
 
@@ -102,9 +102,11 @@ every physics tick (1 kHz, dt = 1 ms):
     world.step(commands)                              # gusts, air, drag, motors, rigid body
 ```
 
+Python only runs the control tick. All physics ticks up to the next one are a single call into C++, `world.step(commands, n)`.
+
 **Why 1 kHz physics?** The fastest dynamics in the model are the motors (30 ms time constant) and the attitude rate loop (about 20 rad/s bandwidth). A 1 ms step resolves both with large margin. The integrator (§4.1) then holds energy and momentum to about 1 part in a million over 10 s of tumbling.
 
-**Why 500 Hz control?** Hobby flight controllers run their inner loop at 0.5–8 kHz. 500 Hz is realistic and keeps the cost affordable (§8).
+**Why 500 Hz control?** Hobby flight controllers run their inner loop at 0.5–8 kHz. 500 Hz is realistic and keeps the cost low (§8).
 
 **Why a fixed step?** Results must not depend on the frame rate. The viewer calls `advance(real_dt)` once per frame. An accumulator turns wall-clock time (times `time_scale`) into a whole number of 1 ms ticks.
 
@@ -132,7 +134,7 @@ class CommandSource(Protocol):
 | `FlightController` | The firmware itself |
 | `ManualPilot` | Wraps RAW + FC, switches with `M` |
 | `MissionRunner` | Steps → FC setpoints or raw commands |
-| `ReplaySimulation` | Overrides `step()` itself to play back a log |
+| `ReplaySimulation` | Overrides `run()` itself to play back a log |
 
 Because they share an interface, the viewer, the headless runner, the telemetry recorder and the tests never care *who* is flying.
 
@@ -153,20 +155,14 @@ The firmware deliberately gets its own copy of the airframe numbers through `fir
 src/dronesim/
   config.py          YAML → frozen dataclasses (+ with_environment overrides)
   hal.py             SensorReadings: the physics ↔ firmware boundary
-  math3d.py          quaternions, rotations, Euler conversions (shared)
+  math3d.py          quaternions, rotations, Euler conversions
   sim.py             fixed-step loop, CommandSource protocol
   telemetry.py       CSV flight recorder + loader
   headless.py        run a mission or a fleet without graphics
   replay.py          play a CSV back through the viewer
   plotting.py        telemetry → multi-panel PNG
   physics/
-    rigid_body.py    6-DOF dynamics, RK4, ground contact, crashes
-    motor.py         brushless motors + props, fault injection
-    battery.py       LiPo charge, voltage, sag
-    environment.py   ISA atmosphere, gravity, wind + gusts, drag
-    world.py         PhysicsWorld: environment + drone + ground effect
-    drone.py         DronePhysics: motors + battery + rigid body
-    sensors.py       IMU, barometer, magnetometer, GPS models
+    bindings.cpp     the C++ physics as Python classes (pybind11)
     payload.py       camera footprint and radio range (fleets)
   firmware/
     params.py        what the FC believes about the airframe
@@ -233,7 +229,13 @@ Getting frames wrong is the most common bug in flight software, so the conventio
 
 ## 4. The physics
 
-### 4.1 Rigid-body dynamics (`physics/rigid_body.py`)
+**Why C++.** For speed only. In Python, the physics took most of the time of every simulation: it runs at every tick, on vectors too short for numpy to help. In C++ a tick takes about 0.4 µs. C++ rather than Rust, which would be as fast, because the firmware already needs a C++ compiler and a binding layer, and because the two can share the vector and quaternion code.
+
+**Random numbers still come from numpy.** `Normals` (`physics/noise.hpp`) fetches them in blocks from the same generator the Python physics used, so a seed still means the same gusts and the same sensor noise.
+
+**How the translation was checked.** As with the firmware (§5): `tests/physics_reference.npz` holds five flights and their sensor readings, recorded with the Python physics before it was deleted, and the C++ repeats them within 10⁻⁸. Of the six example fleets, five flew to the bit the same motor commands before and after; in the sixth, 253 control ticks differ by the smallest step a command has, and no drone was more than about 4 µm from where it had been.
+
+### 4.1 Rigid-body dynamics (`physics/rigid_body.cpp`)
 
 The airframe is a single rigid body with 13 state variables: position **p** (3), velocity **v** (3), attitude quaternion **q** (4), and body angular rate **ω** (3).
 
@@ -274,7 +276,7 @@ The tests show:
   - a touchdown faster than 3 m/s, or with more than 60° of tilt, counts as a crash;
   - a crashed body freezes until reset, and its rotors are forced to stop ("prop strike").
 
-### 4.2 Brushless motors and propellers (`physics/motor.py`)
+### 4.2 Brushless motors and propellers (`physics/drone.cpp`)
 
 **Commands and speed.** The firmware sends each motor a command u ∈ [0, 1], like a PWM or DShot throttle value to an ESC. The ESC and motor spin toward a target speed
 
@@ -316,7 +318,7 @@ Yaw authority is weak. The torque-to-thrust ratio is only k_Q/k_T = 1.6 cm, agai
 
 **Fault injection.** `motors.health` caps a motor's top speed. It deliberately survives `reset()`, so a failure scenario can be retried. With 85% health on one motor the FC trims it out and holds position. A dead motor (0%) brings the quad down; that's realistic for a standard controller without a dedicated three-motor recovery mode.
 
-### 4.3 The atmosphere (`physics/environment.py`)
+### 4.3 The atmosphere (`physics/environment.cpp`)
 
 Air density sets both rotor thrust and drag. The sim uses the **International Standard Atmosphere (ISA)**.
 
@@ -388,7 +390,7 @@ $$ \frac{T_{IGE}}{T_{OGE}} = \frac{1}{1 - \left(\frac{R}{4z}\right)^2} $$
 
 The effect is a cushion of air on takeoff and landing. A drone at free-air hover throttle 10 cm off the ground floats upward. The FC's integrators absorb it without being told.
 
-### 4.7 The battery (`physics/battery.py`, optional)
+### 4.7 The battery (`physics/drone.cpp`, optional)
 
 A 4S LiPo (2,200 mAh) is modelled as an open-circuit voltage (OCV) that falls linearly with state of charge, from 16.8 V full to 13.2 V empty, in series with an internal resistance R = 0.025 Ω.
 
@@ -405,7 +407,7 @@ The current I that delivers that power satisfies P = V·I with V = OCV − I·R,
 
 Hover draws about 9.5 A, which gives roughly 13 minutes of flight, typical for this class of quad. Charge is tracked by counting coulombs.
 
-### 4.8 Sensors (`physics/sensors.py`)
+### 4.8 Sensors (`physics/sensor_suite.cpp`)
 
 Each sensor turns the truth into what real hardware would report.
 
@@ -433,7 +435,7 @@ Sensor noise and biases are seeded (`sensors.seed`), so they're reproducible.
 
 **Why C++, and what kind.** Flight controllers run compiled code without an operating system, so the firmware is written the way it would be there: C++17 with fixed-size storage, no heap, no exceptions, no run-time type information, and nothing but the maths library. It compiles with `-fno-exceptions -fno-rtti` to about 31 KB. What it lacks to run on a board is what every board has its own version of: drivers for sensors, radio and motors, and the 500 Hz timer that calls `FlightController::tick`. It computes in `double`; most flight-controller chips are only fast in `float`, so that would be the first thing to change.
 
-**How Python reaches it.** `setup.py` compiles it with the binding into the module `dronesim.firmware._core` when the project is installed. Physics, missions and the coordinator stay in Python and call `tick` at every control step. A mission step sets the C++ `Setpoint` directly.
+**How Python reaches it.** `setup.py` compiles it with the binding into the module `dronesim.firmware._core` when the project is installed. Missions and the coordinator stay in Python and call `tick` at every control step. A mission step sets the C++ `Setpoint` directly.
 
 **How the translation was checked.** The original was Python. Before it was deleted, its answers to recorded inputs were saved in `tests/firmware_reference.npz`, and `tests/test_firmware_reference.py` holds the C++ to them within 10⁻⁸. All six example fleets also flew to the bit the same motor commands before and after.
 
@@ -646,13 +648,13 @@ It was tested with 25 random fleets with two or three failures each. All finishe
 
 **Targets that react.** `physics/payload.MovingMarker` moves a marker step by step, because it can depend on where the drones are: it runs from a near drone, hides, and comes out again. Its randomness is seeded by the fleet, so stage 2, which has the same drone positions, repeats the same walk without logging anything extra. The position log does store where every marker was, since the replay only jumps between positions. The coordinator never learns that a target hides; it only stops getting sightings.
 
-**Speed.** The firmware in C++ made computing a fleet's motor power about twice as fast; what is left is mostly the physics. Two earlier changes made fleets about three times cheaper: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
+**Speed.** Python code runs only where something is decided: at control ticks (missions, roles), collision checks (100 Hz) and observations (5 Hz). In between, `FleetSimulation.run` lets each drone's C++ physics run on alone. On top of that, fleets default to 500 Hz physics with a 250 Hz control loop, while single-drone modes keep 1000/500 Hz. What is left is mostly the Python code of missions and roles, and conversions between numpy and C++.
 
 **Two stages, then playback.** Fleets are never simulated while someone watches, so their size and the computer's speed don't affect what is shown. Computing has two stages:
 1. **Motor power.** `headless.FleetRun` flies the fleet with everything in the loop: sensors, estimators, controllers, coordinator. `MotorLogRecorder` stores each motor command at each control tick, plus phases, steps and role reports whenever they change.
 2. **Positions.** `PositionRun` gives those commands to the same physics with nothing else in the loop, and samples every drone's state at 25 Hz into a `FlightLog`. `motors_to_positions.py` does the same from the command line.
 
-Stage 1 already has to compute the positions, because the sensors measure them; there is no way to know the motor power without them. So stage 2 repeats the physics, which takes nearly as long as stage 1 now that the firmware costs little. In return the motor log is a complete record of what was commanded, and any later question about the movement can be answered from it.
+Stage 1 already has to compute the positions, because the sensors measure them; there is no way to know the motor power without them. So stage 2 repeats the physics, which takes about half as long as stage 1. In return the motor log is a complete record of what was commanded, and any later question about the movement can be answered from it.
 
 Stage 2 is open loop, and a quadcopter without feedback turns any imbalance between its motors into rotation, tilt and drift: an error of 10⁻⁷ in the power of one motor moved the demo fleet's drones 4 m off within a minute. So the repeat has to be exact:
 - Fleet simulations round commands to 16 bits before using them, as a digital ESC link would, and the log stores those same integers.
@@ -684,7 +686,7 @@ Two parts of the plan depend on fleet size. Every drone has its own layer, so th
   - Colour identifies the entity (x or y, roll or pitch, motor number) in a fixed palette order.
   - Line style identifies the source: solid = truth, dashed = estimate, dotted = setpoint.
   - Mission steps appear as a timeline strip along the top.
-- **Replay** (`replay.py`): `ReplaySimulation` is a `Simulation` whose `step()` writes recorded states into the world instead of integrating physics, so pause, speed control and the HUD all work unchanged. Attitude is interpolated as quaternions (normalized lerp, sign-aligned). Interpolating Euler angles made the drone swing the wrong way through ±180° mid-flip.
+- **Replay** (`replay.py`): `ReplaySimulation` is a `Simulation` whose `run()` writes recorded states into the world instead of integrating physics, so pause, speed control and the HUD all work unchanged. Attitude is interpolated as quaternions (normalized lerp, sign-aligned). Interpolating Euler angles made the drone swing the wrong way through ±180° mid-flip.
 - **Live tuning** (`control/tuning.py` + the F1 panel): wind, gusts, motor health and FC gains, mutated on the live objects. Gains are frozen dataclasses, so they're replaced, not edited.
 
 ---
@@ -702,7 +704,7 @@ Every physics or firmware feature got such a test when it was written. Many of t
 - the circle's outward drift
 - the integrator limit too small to trim out a 20%-weak motor
 
-Closed-loop flight tests are marked `flight`, so the fast subset runs in about a minute (`pytest -m "not flight"`).
+Closed-loop flight tests are marked `flight`, so the fast subset runs in a few seconds (`pytest -m "not flight"`).
 
 Visual correctness, which no unit test can check, was verified by running the viewer unattended:
 - `--keys` scripts key presses;
@@ -719,7 +721,7 @@ Visual correctness, which no unit test can check, was verified by running the vi
 - **Sensors:** GPS noise is white rather than slowly wandering. There is no sensor latency, no magnetic interference, and no vibration coupling into the IMU.
 - **The FC can't fly on three motors.** That needs a dedicated failure mode that gives up yaw control.
 - **The battery** has a linear voltage curve and no temperature effects. Battery voltage isn't one of the sensor readings, so the FC can't compensate for sag directly.
-- **The physics is still Python:** the full stack costs about 0.06 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control). Eight drones (500/250 Hz) cost 0.26 s for the motor power and another 0.22 s for the positions, measured in a Linux container. That's comfortable for flying one drone in real time, but nowhere near a compiled simulator. Fleets are computed first for that reason, and the wait grows with drones × flight time.
+- **Computing uses one core.** One drone costs about 0.005 s of wall time per simulated second (1 kHz physics, 500 Hz control). Eight drones (500/250 Hz) cost 0.03 s for the motor power and another 0.016 s for the positions, measured in a Linux container; with the physics in Python it was 0.06, 0.26 and 0.22 s. The wait still grows with drones × flight time.
 - **Avoidance is local.** It looks 4 s ahead and doesn't plan routes, so it isn't globally optimal, and in a space too small for all drones the minimum distance could still be undercut, although no tested crowd did. Radio messages arrive instantly and are never lost within range. Falling drones are not avoided.
 - **Taking over ignores the battery** of the drone it picks, and doesn't work in a formation. Interrupted circles, flips and hovers of a script start again.
 - **Markers** react to drones by a few fixed rules and don't learn. They know nothing about drones they haven't noticed. A camera never confuses two of them, and terrain never blocks its view. A target that hides at every approach defeats the tracker for most of the time, since the drone doesn't try to stay out of its sight.

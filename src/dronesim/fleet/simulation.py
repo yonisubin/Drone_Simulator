@@ -18,7 +18,7 @@ import numpy as np
 
 from dronesim.config import DroneConfig
 from dronesim.physics.payload import MovingMarker, link_matrix, visible_markers
-from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.physics import RigidBodyState
 from dronesim.sim import CommandSource, FixedStepLoop, Simulation
 
 COLLISION_CHECK_INTERVAL = 0.01  # s of sim time
@@ -66,6 +66,7 @@ class FleetSimulation(FixedStepLoop):
         ]
         self._collision_every = max(1, round(COLLISION_CHECK_INTERVAL / self.dt))
         self._observe_every = max(1, round(OBSERVE_INTERVAL / self.dt))
+        self._periods = (cfg.sim.firmware_divider, self._collision_every, self._observe_every)
         self._clear()
 
     def _clear(self) -> None:
@@ -104,12 +105,19 @@ class FleetSimulation(FixedStepLoop):
             if self.listener is not None:
                 self.listener.drone_lost(index, self.time, reason)
 
-    def step(self) -> None:
+    def run(self, ticks: int) -> None:
+        end = self.steps + ticks
+        while self.steps < end:
+            # as far as nothing between the drones is due
+            self._fly_apart(min(end - self.steps, *(every - self.steps % every for every in self._periods)))
+
+    def _fly_apart(self, ticks: int) -> None:
+        """At most up to the next control tick, collision check or observation."""
         for sim in self.sims:
-            sim.step()
+            sim.run(ticks)
         if self.on_command is not None and self.steps % self.cfg.sim.firmware_divider == 0:
             self.on_command(np.array([sim.motor_command for sim in self.sims]))
-        self.steps += 1
+        self.steps += ticks
         if self.steps % self._collision_every == 0:
             self._check_losses()
             self._move_targets()

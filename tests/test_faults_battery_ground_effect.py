@@ -5,11 +5,7 @@ import pytest
 
 from conftest import airborne, flight_config
 from dronesim.config import load_config
-from dronesim.physics.battery import Battery
-from dronesim.physics.drone import DronePhysics
-from dronesim.physics.motor import MotorArray
-from dronesim.physics.rigid_body import RigidBodyState
-from dronesim.physics.world import PhysicsWorld
+from dronesim.physics import Battery, DronePhysics, MotorArray, PhysicsWorld, RigidBodyState
 
 CFG = load_config()
 DT = CFG.sim.dt

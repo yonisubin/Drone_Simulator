@@ -305,7 +305,7 @@ class DroneViewer(Entity):
         world = self.sim.world
         s = world.drone.state
         motors = world.drone.motors
-        self.drone.sync(s.position, s.quat, motors.omega, motors.cfg.omega_max, sim_dt)
+        self.drone.sync(s.position, s.quat, motors.omega, motors.omega_max, sim_dt)
         set_local_transform(self.shadow, translation=(s.position[0], s.position[1], 0.01))
 
         if world.time >= self._next_trail_time or world.time < self._next_trail_time - TRAIL_INTERVAL:

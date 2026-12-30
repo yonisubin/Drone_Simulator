@@ -135,7 +135,7 @@ The left side holds the fleet's settings and the drones, and the map on the righ
 
 A fleet is never simulated while you watch. The flight is computed first, so playback is smooth whatever the number of drones, and you can skip forward and back. You see how far it is meanwhile. **End the flight here and watch** shows that much; **Cancel** drops it. You can close the page while it computes and open it again later.
 
-Expect a wait of roughly 0.06 s per drone for each second of flight: about a minute for the demo fleet, and about a quarter of an hour for a five-minute flight with 50 drones. It uses one processor core. In a formation, every drone also gets its own altitude layer, so 50 drones at the default 2 m gap reach 108 m; a layer gap of 1.5 m, the smallest allowed, makes flights shorter.
+Expect a wait of roughly 0.006 s per drone for each second of flight, more on a slow computer: a few seconds for the demo fleet, and a minute or two for a five-minute flight with 50 drones. It uses one processor core. In a formation, every drone also gets its own altitude layer, so 50 drones at the default 2 m gap reach 108 m; a layer gap of 1.5 m, the smallest allowed, makes flights shorter.
 
 ### Watching
 
@@ -435,7 +435,7 @@ Headless runs exit with 0 if the flight was completed, 1 if a drone crashed or t
 | What you see | Why, and what to do |
 |---|---|
 | The drone doesn't react | Press `X` to arm. In ANGLE and POSITION, then wait about 2 s for the GPS fix |
-| "The firmware is not compiled" or similar at the start | Run the [installation](../README.md#setup) again. It needs a C++ compiler |
+| "The C++ firmware (or physics) has not been built" at the start | Run the [installation](../README.md#setup) again. It needs a C++ compiler |
 | The fleet page doesn't open, or its port is in use | Open the address that is printed. If the app is already running, close it with `Ctrl+C`, or add `--port 8001` |
 | It flips over at once | You are in RAW mode. Press `Backspace`, then `M` for ANGLE |
 | It stays frozen after a crash | Crashed drones don't recover. Press `Backspace` |

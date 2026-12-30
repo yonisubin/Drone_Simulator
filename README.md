@@ -1,6 +1,6 @@
 # Drone Sim
 
-A 3D quadcopter simulator. The physics is in Python; the flight controller is C++, as on a real drone. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet of any size, in formation or with a script for each drone, computed first and watched afterwards in the browser. Drones on their own scripts talk to each other to keep a minimum distance, and take over the tasks of drones that fail.
+A 3D quadcopter simulator. The flight controller is C++, as on a real drone, and so is the physics, for speed; missions, fleets and the apps are Python. The drone is flown like a real flight-controller board flies it: by setting the speed of its 4 brushless motors. You can drive the motors directly from the keyboard, fly through a simulated flight controller, script whole missions, or fly a fleet of any size, in formation or with a script for each drone, computed first and watched afterwards in the browser. Drones on their own scripts talk to each other to keep a minimum distance, and take over the tasks of drones that fail.
 
 The physics covers:
 - gravity
@@ -15,7 +15,7 @@ The flight controller sees only noisy simulated sensors (gyro, accelerometer, ba
 
 ## Setup
 
-You need Python 3.11 or newer and a C++ compiler, because the installation compiles the firmware:
+You need Python 3.11 or newer and a C++ compiler, because the installation compiles the firmware and the physics:
 - Windows: [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++".
 - macOS: `xcode-select --install`. Linux: `g++` and the Python headers, such as `apt install g++ python3-dev`.
 
@@ -24,7 +24,7 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"     # Windows (use .venv/bin/python elsewhere)
 ```
 
-Run the second line again after changing anything in `firmware/` or `src/dronesim/firmware/bindings.cpp`.
+Run the second line again after changing any `.cpp` or `.hpp` file.
 
 ## Quick start
 
@@ -42,8 +42,8 @@ Run the second line again after changing anything in `firmware/` or `src/dronesi
 ## Tests
 
 ```bash
-.venv/Scripts/python -m pytest                    # everything (~3 min)
-.venv/Scripts/python -m pytest -m "not flight"    # skip the slow closed-loop flights (under a minute)
+.venv/Scripts/python -m pytest                    # everything (under a minute)
+.venv/Scripts/python -m pytest -m "not flight"    # skip the closed-loop flights (a few seconds)
 ```
 
 ## Further reading

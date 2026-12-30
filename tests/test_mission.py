@@ -16,7 +16,7 @@ from dronesim.control.mission import (
 )
 from dronesim.firmware import FlightController, firmware_params
 from dronesim.headless import fly_mission_headless
-from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.physics import RigidBodyState
 from dronesim.sim import Simulation
 from dronesim.telemetry import COLUMNS, TelemetryRecorder
 

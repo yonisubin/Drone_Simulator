@@ -3,7 +3,7 @@ import pytest
 
 from dronesim.config import load_config
 from dronesim.math3d import quat_from_axis_angle, quat_from_euler, quat_to_rotmat
-from dronesim.physics.rigid_body import RigidBody, RigidBodyState
+from dronesim.physics import RigidBody, RigidBodyState
 
 CFG = load_config()
 DT = CFG.sim.dt

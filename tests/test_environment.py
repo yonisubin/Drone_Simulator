@@ -5,9 +5,7 @@ import pytest
 
 from dronesim.config import load_config
 from dronesim.math3d import quat_to_euler
-from dronesim.physics.environment import Environment, isa_density
-from dronesim.physics.rigid_body import RigidBodyState
-from dronesim.physics.world import PhysicsWorld
+from dronesim.physics import Environment, PhysicsWorld, RigidBodyState, isa_density
 
 BASE = load_config()
 M = BASE.frame.mass

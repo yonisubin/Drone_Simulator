@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-3D quadcopter simulator: physics, missions and fleets in Python, flight-controller firmware in C++. The drone is flown the way a microcontroller flies it: by commanding its 4 brushless motors (0..1, like PWM/DShot). The physics covers gravity, altitude-dependent air density, and wind. There are two ways to fly it:
+3D quadcopter simulator: flight-controller firmware and physics in C++, missions, fleets and the apps in Python. The drone is flown the way a microcontroller flies it: by commanding its 4 brushless motors (0..1, like PWM/DShot). The physics covers gravity, altitude-dependent air density, and wind. There are two ways to fly it:
 - **Manual keyboard control.** `M` cycles between three flight modes:
   - **RAW**: each key drives one motor directly.
   - **ANGLE**: self-levelling, with altitude and heading hold.
@@ -15,14 +15,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 The project is built in stages, following the plan in `docs/PLAN.md`.
 - All stages 0–8 are done. Stage 8 added: telemetry plots, telemetry recording from the viewer, the F1 live-tuning panel, replay, motor-failure injection, ground effect, and an optional battery model.
 - Deliberately not done: gamepad input (untestable here).
-- `docs/report/` was written before the firmware moved to C++ and the fleets to the browser; its text still describes the Python version.
+- `docs/report/` was written before the firmware and the physics moved to C++ and the fleets to the browser; its text still describes the Python version.
 - `docs/USAGE.md` is the user-facing guide to every mode, key, option and file format. Keep it in sync when adding any of them; a test checks that it names every command-line option. `README.md` only introduces the project and links there.
 - `docs/report/` holds the LaTeX project report; the built copy is `docs/Drone_Sim_Report.pdf`.
   - Every figure and every measured number in it comes from `docs/report/figures/make_figures.py`, which writes the PDFs plus `results.tex`: `\Res...` macros used in the prose. Never type a measured number into the `.tex` by hand.
   - Regenerate one figure with `python docs/report/figures/make_figures.py circle`, or only the macros with `... none`. Then run `cd docs/report && latexmk -pdf main.tex`, using MiKTeX with biber.
   - `siunitx` is broken on this MiKTeX, so use the report's `\unit{}` macro.
   - On Linux: `apt-get install --no-install-recommends texlive-latex-extra texlive-pictures texlive-bibtex-extra texlive-fonts-recommended texlive-science lmodern latexmk biber`, then `latexmk -pdf main.tex` as above.
-  - `make_figures.py crowds` flies random crowds on 4 processes (about 6 min). Rerun it after changing the avoidance; `docs/DESIGN.md` and `docs/USAGE.md` quote its numbers too.
+  - `make_figures.py crowds` flies random crowds on 4 processes (about 15 s). Rerun it after changing the avoidance; `docs/DESIGN.md` and `docs/USAGE.md` quote its numbers too.
   - `make_figures.py fleet_cost` measures wall time, so run it with nothing else running. Its numbers belong to whichever machine ran it, and the Performance section names that machine.
   - The report quotes test counts per module and in total (Results chapter, abstract, conclusion, appendix); recount them with `pytest --collect-only -q` when tests are added.
   - Copy `main.pdf` to `docs/Drone_Sim_Report.pdf` after rebuilding.
@@ -36,8 +36,8 @@ The project is built in stages, following the plan in `docs/PLAN.md`.
 Windows. Use the venv in `.venv/`.
 
 ```bash
-python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"   # setup; compiles the firmware (needs a C++ compiler). Repeat after every C++ change
-.venv/Scripts/python -m pytest                                     # all tests (~3 min; faster with pytest-xdist and -n4)
+python -m venv .venv && .venv/Scripts/python -m pip install -e ".[viz,plot,dev]"   # setup; compiles the firmware and the physics (needs a C++ compiler). Repeat after every C++ change
+.venv/Scripts/python -m pytest                                     # all tests (~30 s; faster with pytest-xdist and -n4)
 .venv/Scripts/python -m pytest -m "not flight"                     # skip slow closed-loop flights
 .venv/Scripts/python -m pytest tests/test_mixer.py::test_idle_floor   # one test
 .venv/Scripts/python main.py                                       # 3D demo: fall, brake, open-loop hover
@@ -74,9 +74,13 @@ To check visuals without a human, run with `--auto-exit SECONDS --screenshot .sc
 
 There are three layers, mirroring real hardware. `hal.py` defines what crosses between them.
 
-1. **Physics** (`src/dronesim/physics/`) covers the rigid body, motors, environment, and the **sensor models** (`sensors.py`).
+1. **Physics** (`physics/`, C++17) covers the rigid body, motors, battery, environment, and the **sensor models** (`sensor_suite.cpp`).
+   - `src/dronesim/physics/bindings.cpp` makes it the module `dronesim.physics._core`; import from `dronesim.physics`. `payload.py` there (cameras, radio, markers) is Python.
+   - It is C++ only for speed, so heap and the standard library are fine. No Python in `physics/`: numpy's random numbers come in through `noise.hpp`.
+   - `tests/physics_reference.npz` holds flights of the original Python physics. A deliberate change of the model makes that test fail: record new answers and say so. Motor logs made before such a change no longer replay.
+   - Results reach Python as read-only copies: assign to change them (`body.state.omega = ...`). Only `motors.health` and `wind.steady` are live views. `drone.state` itself is live: `copy()` it to keep it.
    - Sensors live here because they need the true state. They turn it into a `hal.SensorReadings`, adding noise, power-up biases, and per-sensor rates: IMU every control tick, baro and mag at 50 Hz, GPS at 10 Hz.
-   - Physics never imports `viz` or `firmware`.
+   - Physics never imports `viz` or `firmware`. Its C++ shares only `firmware/math3d.hpp` and the format of the readings (`firmware/sensors.hpp`), never the other way round.
 2. **Firmware** (`firmware/`, C++17) covers the estimator, PID, mixer, flight controller, and collision avoidance.
    - It has to stay portable to a microcontroller: fixed-size storage, no heap, exceptions, RTTI or Python in there.
    - `src/dronesim/firmware/bindings.cpp` (pybind11) makes it the module `dronesim.firmware._core`; import from `dronesim.firmware`.
@@ -89,8 +93,8 @@ There are three layers, mirroring real hardware. `hal.py` defines what crosses b
 The simulation loop (`sim.py`):
 - Physics steps at `sim.physics_hz` (1 kHz). Every `firmware_divider` steps, the sensors are sampled and handed to the `CommandSource`. That source implements `tick(t, dt, sensors) -> commands` and `reset()`. Its commands are clamped and held until the next control tick.
 - `Simulation.advance(real_dt)` is the viewer's entry point. It uses an accumulator capped at `MAX_FRAME_TIME`, scaled by `time_scale`, and does nothing while `paused`.
-- `run_for(seconds)` is the headless entry point. With the full flight stack one drone costs roughly 0.06 s of wall time per sim second at 1000/500 Hz and 0.03 s at the fleet rates of 500/250 Hz (Linux container; slower on the Windows PC).
-- Hot-path math on 3- and 4-element vectors runs on plain Python floats (`math3d._floats`, `RigidBody._derivative_floats`). Don't turn it back into numpy expressions: fleets depend on that speed.
+- `run_for(seconds)` is the headless entry point. With the full flight stack one drone costs roughly 0.005 s of wall time per sim second at 1000/500 Hz and 0.004 s at the fleet rates of 500/250 Hz (Linux container; slower on the Windows PC).
+- Everything that advances time does so through `run(ticks)`, which goes to C++ for all physics ticks up to the next control tick (fleets: or the next collision check or observation). Don't add Python work per physics tick: fleets depend on that speed.
 
 Command sources:
 - `FlightController` (firmware) is itself a `CommandSource`. Pilots set `fc.setpoint` (a `Setpoint`). Each channel picks its own command type:
@@ -117,13 +121,13 @@ Command sources:
   - The F1 panel comes from `control/tuning.py` (`build_tuning_params`). It mutates the live objects directly: `world.env.wind`, `motors.health`, and the gains of the C++ PIDs (`fc.rate_pids[0].gains.kp`).
   - To add a tunable, add a `Param` there. Keep that module free of Ursina imports.
   - Viewer recording uses `atexit`, so the CSV is written however the window closes.
-- `replay.ReplaySimulation` subclasses `Simulation`. Its `step()` writes recorded states into the world instead of integrating, and attitude is interpolated as quaternions (Euler interpolation glitches through ±180° during flips).
+- `replay.ReplaySimulation` subclasses `Simulation`. Its `run()` writes recorded states into the world instead of integrating, and attitude is interpolated as quaternions (Euler interpolation glitches through ±180° during flips).
 - Telemetry CSV schema: `telemetry.COLUMNS`. `load_telemetry()` is the reader; it has no matplotlib dependency. `plotting.py` does the plotting.
   - Plot styling: palette slots in fixed order; solid = truth, dashed = estimate, dotted = setpoint; one unit per panel.
 - Physics extras:
   - `motors.health` (0..1 per motor) is fault injection. It survives `reset()` on purpose.
   - Ground effect (`aero.ground_effect`) is on by default and capped at 1.25× thrust. `world.hover_command()` stays the free-air value.
-  - `physics/battery.py` is off by default (`battery.enabled` or `--battery`). It sets `motors.speed_factor` from the sagging pack voltage.
+  - `Battery` (`physics/drone.cpp`) is off by default (`battery.enabled` or `--battery`). It sets `motors.speed_factor` from the sagging pack voltage.
 - The rate-PID roll/pitch `i_limit` (40 rad/s²) is sized so the integrator can trim out a motor that is 20% weak. At 20, ANGLE mode kept a standing 3.5° tilt. A regression test covers this.
   - Keyboard pilots poll held keys every frame (`set_held`) because Ursina mangles modifier events.
   - Keep `control/` free of Ursina imports so it stays unit-testable.
@@ -177,9 +181,9 @@ Fleets (`src/dronesim/fleet/`):
   - Positive pitch is nose **down**, because of the FLU axes.
   - Positive roll puts the right side down.
   - Positive yaw turns left (CCW from above).
-- Quaternion and rotation helpers live in `src/dronesim/math3d.py`, shared by all Python code; the firmware has its own in `firmware/math3d.hpp`.
+- Quaternion and rotation helpers live in `src/dronesim/math3d.py` for Python and `firmware/math3d.hpp` for C++.
 - `RigidBody.step()` adds gravity itself. Callers pass thrust as `force_body` and drag or other world forces as `force_world`.
-- `physics/world.py` `PhysicsWorld` is the physics entry point. `step(motor_command)` does the following:
+- `PhysicsWorld` (`physics/world.cpp`) is the physics entry point. `step(motor_command, steps=1)` does the following:
   - evolves the gusts
   - samples density, gravity and wind at the drone's height
   - applies drag based on airspeed

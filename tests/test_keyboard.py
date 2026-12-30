@@ -4,7 +4,7 @@ import pytest
 from dronesim.config import load_config
 from dronesim.control.keyboard import RawKeyboardControl
 from dronesim.math3d import tilt_angle
-from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.physics import RigidBodyState
 from dronesim.sim import Simulation
 
 CFG = load_config()

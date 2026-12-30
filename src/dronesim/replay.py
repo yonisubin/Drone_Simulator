@@ -1,6 +1,6 @@
 """Replay a recorded flight (telemetry CSV) in the 3D viewer.
 
-`ReplaySimulation` is a Simulation whose step() writes the recorded state (interpolated to
+`ReplaySimulation` is a Simulation whose run() writes the recorded state (interpolated to
 the physics tick) into the world instead of integrating physics, so the viewer, HUD, pause,
 slow motion and reset all work unchanged.
 """
@@ -13,7 +13,7 @@ import numpy as np
 
 from dronesim.config import DroneConfig
 from dronesim.math3d import quat_from_euler
-from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.physics import RigidBodyState
 from dronesim.sim import Simulation, TimedCommandSequence
 from dronesim.telemetry import load_telemetry
 
@@ -59,9 +59,11 @@ class ReplaySimulation(Simulation):
     def finished(self) -> bool:
         return self.world.time >= self.duration
 
-    def step(self) -> None:
+    def run(self, ticks: int) -> None:
+        if ticks <= 0:
+            return
         world = self.world
-        t = min(world.time + world.dt, self.duration)
+        t = min(world.time + ticks * world.dt, self.duration)
         s = self._state_at(t)
         body = world.drone.body
         body.state = s
@@ -71,9 +73,9 @@ class ReplaySimulation(Simulation):
         world.drone.motors.omega = rpm * 2.0 * np.pi / 60.0
         self.motor_command = np.array([self._interp(f"cmd{i + 1}", t) for i in range(4)])
         world.time = t
-        world._sample_environment()
+        world.sample_environment()
         world.wind = np.array([self._interp(f"wind_{a}", t) for a in "xyz"])
-        self.steps += 1
+        self.steps += ticks
         if self.finished:
             self.paused = True
 

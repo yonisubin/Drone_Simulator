@@ -32,11 +32,7 @@ from dronesim.control.mission import Circle, MissionRunner, load_mission, missio
 from dronesim.firmware import Estimator, FlightController, Setpoint, firmware_params  # noqa: E402
 from dronesim.headless import fly_mission_headless  # noqa: E402
 from dronesim.math3d import quat_from_euler, quat_to_euler, quat_to_rotmat, tilt_angle  # noqa: E402
-from dronesim.physics.environment import Environment, isa_density  # noqa: E402
-from dronesim.physics.motor import MotorArray  # noqa: E402
-from dronesim.physics.rigid_body import RigidBody, RigidBodyState  # noqa: E402
-from dronesim.physics.sensors import SensorSuite  # noqa: E402
-from dronesim.physics.world import PhysicsWorld  # noqa: E402
+from dronesim.physics import Environment, MotorArray, PhysicsWorld, RigidBody, RigidBodyState, SensorSuite, isa_density  # noqa: E402
 from dronesim.sim import Simulation  # noqa: E402
 from dronesim.telemetry import TelemetryRecorder  # noqa: E402
 
@@ -159,7 +155,7 @@ def fig_ground_effect():
     z = np.linspace(0, 1.0, 400)
     k = []
     for zi in z:
-        k.append(w._ground_effect(zi))
+        k.append(w.env.ground_effect(zi))
     r, hr = CFG.aero.rotor_radius, CFG.aero.rotor_height
     hrot = z + hr
     raw = 1 / (1 - (r / (4 * hrot)) ** 2)
@@ -174,7 +170,7 @@ def fig_ground_effect():
     a.legend()
     fig.tight_layout()
     save(fig, "ground_effect")
-    RESULTS["ground_effect_10cm"] = w._ground_effect(0.10)
+    RESULTS["ground_effect_10cm"] = w.env.ground_effect(0.10)
 
 
 def fig_gusts():
@@ -249,17 +245,18 @@ def fig_integrators():
         return 0.5 * s.omega @ (inertia * s.omega)
 
     e0 = energy(body.state)
-    x_euler = body.state.pack()
+    euler = body.state.copy()
     t, err_rk4, err_euler = [], [], []
     for k in range(steps):
         body.step(dt, force_world=f_cancel)
-        d = body._derivative(x_euler, np.zeros(3), np.zeros(3), f_cancel)
-        x_euler = x_euler + dt * d
-        x_euler[6:10] /= np.linalg.norm(x_euler[6:10])
+        d = body.derivative(euler, force_world=f_cancel)
+        for part in ("position", "velocity", "quat", "omega"):
+            setattr(euler, part, getattr(euler, part) + dt * getattr(d, part))
+        euler.quat = euler.quat / np.linalg.norm(euler.quat)
         if k % 50 == 0:
             t.append((k + 1) * dt)
             err_rk4.append(abs(energy(body.state) / e0 - 1))
-            w = x_euler[10:13]
+            w = euler.omega
             err_euler.append(abs(0.5 * w @ (inertia * w) / e0 - 1))
     fig, a = plt.subplots(figsize=(WIDTH * 0.6, 2.3))
     a.semilogy(t, np.maximum(err_euler, 1e-16), color=C[1], label="explicit Euler")

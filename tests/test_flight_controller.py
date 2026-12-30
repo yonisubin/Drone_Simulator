@@ -80,7 +80,7 @@ def test_descend_and_land_softly():
 
 def test_recovers_from_violent_knock_midair():
     sim, fc = airborne(z=10.0)
-    sim.world.drone.body.state.omega[:] = [8.0, -6.0, 3.0]  # rad/s: a hard hit
+    sim.world.drone.body.state.omega = [8.0, -6.0, 3.0]  # rad/s: a hard hit
     max_tilt = sample(sim, 0.5, every=0.01, fn=lambda s: tilt_angle(s.world.drone.state.quat)).max()
     assert np.degrees(max_tilt) > 30  # it really was knocked over
     sim.run_for(4.0)

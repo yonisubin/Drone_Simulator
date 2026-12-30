@@ -4,994 +4,899 @@
 
 ```mermaid
 flowchart LR
-  subgraph n38["programs"]
+  subgraph n32["programs"]
     n0["main.py"]
     n1["motors_to_positions.py"]
     n2["plot_flight.py"]
+    n3["setup.py"]
   end
-  subgraph n39["dronesim/control"]
-    n3["keyboard.py"]
-    n4["manual.py"]
-    n5["mission.py"]
-    n6["tuning.py"]
+  subgraph n33["dronesim/control"]
+    n4["keyboard.py"]
+    n5["manual.py"]
+    n6["mission.py"]
+    n7["tuning.py"]
   end
-  subgraph n40["dronesim/firmware"]
-    n7["params.py"]
+  subgraph n34["dronesim/firmware"]
+    n8["params.py"]
   end
-  subgraph n41["dronesim/fleet"]
-    n8["avoidance.py"]
-    n9["config.py"]
-    n10["coordinator.py"]
-    n11["flight_log.py"]
-    n12["formations.py"]
-    n13["motor_log.py"]
-    n14["roles.py"]
-    n15["simulation.py"]
+  subgraph n35["dronesim/fleet"]
+    n9["avoidance.py"]
+    n10["config.py"]
+    n11["coordinator.py"]
+    n12["flight_log.py"]
+    n13["formations.py"]
+    n14["motor_log.py"]
+    n15["roles.py"]
+    n16["simulation.py"]
   end
-  subgraph n42["dronesim"]
-    n16["headless.py"]
-    n17["plotting.py"]
-    n18["replay.py"]
-    n19["sim.py"]
-    n20["telemetry.py"]
+  subgraph n36["dronesim"]
+    n17["headless.py"]
+    n18["plotting.py"]
+    n19["replay.py"]
+    n20["sim.py"]
+    n21["telemetry.py"]
   end
-  subgraph n43["dronesim/physics"]
-    n21["battery.py"]
-    n22["drone.py"]
-    n23["environment.py"]
-    n24["motor.py"]
-    n25["payload.py"]
-    n26["rigid_body.py"]
-    n27["sensors.py"]
-    n28["world.py"]
+  subgraph n37["dronesim/physics"]
+    n22["payload.py"]
   end
-  subgraph n44["dronesim/viz"]
-    n29["app.py"]
-    n30["drone_model.py"]
-    n31["hud.py"]
-    n32["terrain.py"]
-    n33["transforms.py"]
+  subgraph n38["dronesim/viz"]
+    n23["app.py"]
+    n24["drone_model.py"]
+    n25["hud.py"]
+    n26["terrain.py"]
+    n27["transforms.py"]
   end
-  subgraph n45["dronesim/web"]
-    n34["app.py"]
-    n35["flight.py"]
-    n36["form.py"]
-    n37["server.py"]
+  subgraph n39["dronesim/web"]
+    n28["app.py"]
+    n29["flight.py"]
+    n30["form.py"]
+    n31["server.py"]
   end
   n0 --> n1
-  n0 --> n4
-  n0 --> n18
-  n0 --> n29
-  n0 --> n36
-  n0 --> n37
-  n1 --> n13
-  n2 --> n17
-  n4 --> n3
-  n9 --> n8
-  n9 --> n12
-  n9 --> n14
-  n9 --> n25
+  n0 --> n5
+  n0 --> n19
+  n0 --> n23
+  n0 --> n30
+  n0 --> n31
+  n1 --> n14
+  n2 --> n18
+  n5 --> n4
   n10 --> n9
+  n10 --> n13
   n10 --> n15
-  n11 --> n9
-  n11 --> n15
-  n13 --> n10
-  n13 --> n11
-  n14 --> n5
-  n15 --> n25
-  n15 --> n19
-  n16 --> n13
+  n10 --> n22
+  n11 --> n10
+  n11 --> n16
+  n12 --> n10
+  n12 --> n16
+  n14 --> n11
+  n14 --> n12
+  n15 --> n6
+  n16 --> n22
   n16 --> n20
-  n22 --> n21
-  n22 --> n24
-  n22 --> n26
-  n27 --> n28
-  n28 --> n22
-  n28 --> n23
-  n17 --> n20
-  n18 --> n20
-  n19 --> n27
-  n20 --> n19
-  n29 --> n6
-  n29 --> n20
-  n29 --> n30
-  n29 --> n31
-  n29 --> n32
-  n30 --> n33
-  n31 --> n19
-  n34 --> n16
-  n34 --> n35
-  n35 --> n10
-  n35 --> n11
-  n36 --> n10
-  n37 --> n34
+  n17 --> n14
+  n17 --> n21
+  n18 --> n21
+  n19 --> n21
+  n21 --> n20
+  n23 --> n7
+  n23 --> n21
+  n23 --> n24
+  n23 --> n25
+  n23 --> n26
+  n24 --> n27
+  n25 --> n20
+  n28 --> n17
+  n28 --> n29
+  n29 --> n11
+  n29 --> n12
+  n30 --> n11
+  n31 --> n28
 ```
 
 ## programs
 
 ```mermaid
 flowchart LR
-  subgraph n96["main.py"]
-    n46(["vec3"])
-    n47(["parse_args"])
-    n48(["in_browser"])
-    n49(["apply_overrides"])
-    n50(["demo_simulation"])
-    n51(["manual_simulation"])
-    n52(["main"])
-    n53(["fleet_config"])
-    n54(["with_weather"])
-    n55(["run_browser_app"])
-    n56(["run_fleet"])
-    n57(["mission_simulation"])
-    n58(["run_mission"])
+  subgraph n88["main.py"]
+    n40(["vec3"])
+    n41(["parse_args"])
+    n42(["in_browser"])
+    n43(["apply_overrides"])
+    n44(["demo_simulation"])
+    n45(["manual_simulation"])
+    n46(["main"])
+    n47(["fleet_config"])
+    n48(["with_weather"])
+    n49(["run_browser_app"])
+    n50(["run_fleet"])
+    n51(["mission_simulation"])
+    n52(["run_mission"])
   end
-  subgraph n97["motors_to_positions.py"]
-    n59(["compute_positions"])
-    n60(["write_position_csv"])
-    n61(["main"])
+  subgraph n89["motors_to_positions.py"]
+    n53(["compute_positions"])
+    n54(["write_position_csv"])
+    n55(["main"])
   end
-  subgraph n98["plot_flight.py"]
-    n62(["main"])
+  subgraph n90["plot_flight.py"]
+    n56(["main"])
   end
-  subgraph n99["control/manual.py"]
-    n63["ManualPilot"]
+  subgraph n91["control/manual.py"]
+    n57["ManualPilot"]
   end
-  subgraph n100["control/mission.py"]
-    n64["MissionRunner"]
-    n65(["load_mission"])
+  subgraph n92["control/mission.py"]
+    n58["MissionRunner"]
+    n59(["load_mission"])
   end
-  subgraph n101["firmware/params.py"]
-    n66(["firmware_params"])
+  subgraph n93["firmware/params.py"]
+    n60(["firmware_params"])
   end
-  subgraph n102["fleet/config.py"]
-    n67(["load_fleet"])
+  subgraph n94["fleet/config.py"]
+    n61(["load_fleet"])
   end
-  subgraph n103["fleet/coordinator.py"]
-    n68(["build_fleet"])
+  subgraph n95["fleet/coordinator.py"]
+    n62(["build_fleet"])
   end
-  subgraph n104["fleet/flight_log.py"]
-    n69["FlightLog"]
-    n70(["default_log_path"])
-    n71(["load_flight_log"])
-    n72(["states_at"])
+  subgraph n96["fleet/flight_log.py"]
+    n63["FlightLog"]
+    n64(["default_log_path"])
+    n65(["load_flight_log"])
+    n66(["states_at"])
   end
-  subgraph n105["fleet/motor_log.py"]
-    n73["MotorLog"]
-    n74["MotorLogRecorder"]
-    n75["PositionRun"]
-    n76(["load_log"])
-    n77(["motor_log_path"])
-    n78(["position_log_path"])
+  subgraph n97["fleet/motor_log.py"]
+    n67["MotorLog"]
+    n68["MotorLogRecorder"]
+    n69["PositionRun"]
+    n70(["load_log"])
+    n71(["motor_log_path"])
+    n72(["position_log_path"])
   end
-  subgraph n106["headless.py"]
-    n79["FleetRun"]
-    n80(["fly_mission_headless"])
+  subgraph n98["headless.py"]
+    n73["FleetRun"]
+    n74(["fly_mission_headless"])
   end
-  subgraph n107["physics/rigid_body.py"]
-    n81["RigidBodyState"]
+  subgraph n99["plotting.py"]
+    n75(["plot_flight"])
   end
-  subgraph n108["physics/world.py"]
-    n82["PhysicsWorld"]
+  subgraph n100["replay.py"]
+    n76["ReplayPilotUI"]
+    n77["ReplaySimulation"]
   end
-  subgraph n109["plotting.py"]
-    n83(["plot_flight"])
+  subgraph n101["sim.py"]
+    n78["Simulation"]
+    n79["TimedCommandSequence"]
   end
-  subgraph n110["replay.py"]
-    n84["ReplayPilotUI"]
-    n85["ReplaySimulation"]
+  subgraph n102["telemetry.py"]
+    n80["TelemetryRecorder"]
+    n81(["fleet_recorders"])
+    n82(["write_fleet_csvs"])
   end
-  subgraph n111["sim.py"]
-    n86["Simulation"]
-    n87["TimedCommandSequence"]
+  subgraph n103["viz/app.py"]
+    n83["PassivePilotUI"]
+    n84(["run_viewer"])
   end
-  subgraph n112["telemetry.py"]
-    n88["TelemetryRecorder"]
-    n89(["fleet_recorders"])
-    n90(["write_fleet_csvs"])
+  subgraph n104["web/app.py"]
+    n85["FleetApp"]
   end
-  subgraph n113["viz/app.py"]
-    n91["PassivePilotUI"]
-    n92(["run_viewer"])
+  subgraph n105["web/form.py"]
+    n86(["default_fleet"])
   end
-  subgraph n114["web/app.py"]
-    n93["FleetApp"]
+  subgraph n106["web/server.py"]
+    n87(["serve"])
   end
-  subgraph n115["web/form.py"]
-    n94(["default_fleet"])
-  end
-  subgraph n116["web/server.py"]
-    n95(["serve"])
-  end
-  n50 ==> n81
-  n50 ==> n82
-  n50 ==> n86
-  n50 ==> n87
-  n52 ==> n84
-  n52 ==> n85
-  n52 ==> n91
-  n51 ==> n63
-  n51 ==> n81
-  n51 ==> n86
-  n57 ==> n64
-  n57 ==> n81
-  n57 ==> n86
-  n55 ==> n93
-  n56 ==> n74
-  n56 ==> n79
-  n58 ==> n88
-  n59 ==> n75
-  n52 --> n49
-  n52 --> n50
-  n52 --> n48
+  n44 ==> n78
+  n44 ==> n79
+  n46 ==> n76
+  n46 ==> n77
+  n46 ==> n83
+  n45 ==> n57
+  n45 ==> n78
+  n51 ==> n58
+  n51 ==> n78
+  n49 ==> n85
+  n50 ==> n68
+  n50 ==> n73
+  n52 ==> n80
+  n53 ==> n69
+  n46 --> n43
+  n46 --> n44
+  n46 --> n42
+  n46 --> n45
+  n46 --> n41
+  n46 --> n49
+  n46 --> n50
+  n46 --> n52
+  n46 --> n65
+  n46 --> n84
+  n45 --> n60
+  n51 --> n60
+  n41 --> n42
+  n41 --> n40
+  n49 --> n47
+  n49 --> n48
+  n49 --> n62
+  n49 --> n86
+  n49 --> n87
+  n50 --> n47
+  n50 --> n49
+  n50 --> n48
+  n50 --> n55
+  n50 --> n61
+  n50 --> n62
+  n50 --> n64
+  n50 --> n67
+  n50 --> n71
+  n50 --> n81
+  n50 --> n82
+  n52 --> n43
   n52 --> n51
-  n52 --> n47
-  n52 --> n55
-  n52 --> n56
-  n52 --> n58
-  n52 --> n71
-  n52 --> n92
-  n51 --> n66
-  n51 --> n82
-  n57 --> n66
-  n47 --> n48
-  n47 --> n46
+  n52 --> n59
+  n52 --> n74
+  n52 --> n84
   n55 --> n53
   n55 --> n54
-  n55 --> n68
-  n55 --> n94
-  n55 --> n95
-  n56 --> n53
-  n56 --> n55
-  n56 --> n54
-  n56 --> n61
-  n56 --> n67
-  n56 --> n68
-  n56 --> n70
-  n56 --> n73
-  n56 --> n77
-  n56 --> n89
-  n56 --> n90
-  n58 --> n49
-  n58 --> n57
-  n58 --> n65
-  n58 --> n80
-  n58 --> n92
-  n61 --> n59
-  n61 --> n60
-  n61 --> n69
-  n61 --> n72
-  n61 --> n76
-  n61 --> n78
-  n60 --> n72
-  n62 --> n83
+  n55 --> n63
+  n55 --> n66
+  n55 --> n70
+  n55 --> n72
+  n54 --> n66
+  n56 --> n75
 ```
 
 ## simulation loop
 
 ```mermaid
 flowchart LR
-  subgraph n127["headless.py"]
-    n117["HeadlessResult"]
-    n79["FleetRun"]
-    n80(["fly_mission_headless"])
-    n118(["fly_fleet_headless"])
+  subgraph n116["headless.py"]
+    n107["HeadlessResult"]
+    n73["FleetRun"]
+    n74(["fly_mission_headless"])
+    n108(["fly_fleet_headless"])
   end
-  subgraph n128["plotting.py"]
-    n119(["step_boundaries"])
-    n83(["plot_flight"])
+  subgraph n117["plotting.py"]
+    n109(["step_boundaries"])
+    n75(["plot_flight"])
   end
-  subgraph n129["replay.py"]
-    n85["ReplaySimulation"]
-    n84["ReplayPilotUI"]
+  subgraph n118["replay.py"]
+    n77["ReplaySimulation"]
+    n76["ReplayPilotUI"]
   end
-  subgraph n130["sim.py"]
-    n120["CommandSource"]
-    n87["TimedCommandSequence"]
-    n121["FixedStepLoop"]
-    n86["Simulation"]
+  subgraph n119["sim.py"]
+    n110["CommandSource"]
+    n79["TimedCommandSequence"]
+    n111["FixedStepLoop"]
+    n78["Simulation"]
   end
-  subgraph n131["telemetry.py"]
-    n88["TelemetryRecorder"]
-    n89(["fleet_recorders"])
-    n90(["write_fleet_csvs"])
-    n122(["load_telemetry"])
+  subgraph n120["telemetry.py"]
+    n80["TelemetryRecorder"]
+    n81(["fleet_recorders"])
+    n82(["write_fleet_csvs"])
+    n112(["load_telemetry"])
   end
-  subgraph n132["control/keyboard.py"]
-    n123["RawKeyboardControl"]
+  subgraph n121["control/keyboard.py"]
+    n113["RawKeyboardControl"]
   end
-  subgraph n133["control/manual.py"]
-    n63["ManualPilot"]
+  subgraph n122["control/manual.py"]
+    n57["ManualPilot"]
   end
-  subgraph n134["control/mission.py"]
-    n64["MissionRunner"]
+  subgraph n123["control/mission.py"]
+    n58["MissionRunner"]
   end
-  subgraph n135["fleet/coordinator.py"]
-    n124["Coordinator"]
+  subgraph n124["fleet/coordinator.py"]
+    n114["Coordinator"]
   end
-  subgraph n136["fleet/motor_log.py"]
-    n74["MotorLogRecorder"]
-    n125["_RecordedPower"]
+  subgraph n125["fleet/motor_log.py"]
+    n68["MotorLogRecorder"]
+    n115["_RecordedPower"]
   end
-  subgraph n137["physics/rigid_body.py"]
-    n81["RigidBodyState"]
-  end
-  subgraph n138["physics/sensors.py"]
-    n126["SensorSuite"]
-  end
-  subgraph n139["physics/world.py"]
-    n82["PhysicsWorld"]
-  end
-  n85 -.-> n86
-  n86 -.-> n121
-  n79 ==> n117
-  n118 ==> n79
-  n80 ==> n117
-  n85 ==> n81
-  n85 ==> n87
-  n86 ==> n81
-  n86 ==> n126
-  n86 ==> n82
-  n89 ==> n88
-  n79 --> n124
-  n79 --> n74
-  n79 --> n121
-  n79 --> n88
-  n80 --> n121
-  n80 --> n88
-  n83 --> n119
-  n83 --> n122
-  n84 --> n85
-  n85 --> n82
-  n85 --> n122
-  n86 --> n123
-  n86 --> n63
-  n86 --> n64
-  n86 --> n125
-  n86 --> n120
-  n86 --> n87
+  n77 -.-> n78
+  n78 -.-> n111
+  n73 ==> n107
+  n108 ==> n73
+  n74 ==> n107
+  n77 ==> n79
+  n81 ==> n80
+  n73 --> n114
+  n73 --> n68
+  n73 --> n111
+  n73 --> n80
+  n74 --> n111
+  n74 --> n80
+  n75 --> n109
+  n75 --> n112
+  n76 --> n77
+  n77 --> n112
+  n78 --> n113
+  n78 --> n57
+  n78 --> n58
+  n78 --> n115
+  n78 --> n110
+  n78 --> n79
 ```
 
 ## physics
 
 ```mermaid
 flowchart LR
-  subgraph n154["battery.py"]
-    n140["Battery"]
+  subgraph n131["payload.py"]
+    n126["Marker"]
+    n127["MovingMarker"]
+    n128(["footprint_radius"])
+    n129(["visible_markers"])
+    n130(["link_matrix"])
   end
-  subgraph n155["drone.py"]
-    n141["DronePhysics"]
-  end
-  subgraph n156["environment.py"]
-    n142["Wind"]
-    n143["Environment"]
-    n144(["isa_temperature"])
-    n145(["isa_pressure"])
-    n146(["isa_density"])
-  end
-  subgraph n157["motor.py"]
-    n147["MotorArray"]
-  end
-  subgraph n158["payload.py"]
-    n148["Marker"]
-    n149["MovingMarker"]
-    n150(["footprint_radius"])
-    n151(["visible_markers"])
-    n152(["link_matrix"])
-  end
-  subgraph n159["rigid_body.py"]
-    n81["RigidBodyState"]
-    n153["RigidBody"]
-  end
-  subgraph n160["sensors.py"]
-    n126["SensorSuite"]
-  end
-  subgraph n161["world.py"]
-    n82["PhysicsWorld"]
-  end
-  n141 ==> n140
-  n141 ==> n147
-  n141 ==> n153
-  n143 ==> n142
-  n153 ==> n81
-  n82 ==> n141
-  n82 ==> n143
-  n143 --> n146
-  n146 --> n145
-  n146 --> n144
-  n145 --> n144
-  n149 --> n148
-  n151 --> n148
-  n151 --> n149
-  n151 --> n150
-  n126 --> n143
-  n82 --> n142
-  n82 --> n147
+  n127 --> n126
+  n129 --> n126
+  n129 --> n127
+  n129 --> n128
 ```
 
 ## firmware
 
 ```mermaid
 flowchart LR
-  subgraph n164["params.py"]
-    n162["AirframeParams"]
-    n163["FirmwareParams"]
-    n66(["firmware_params"])
+  subgraph n134["params.py"]
+    n132["AirframeParams"]
+    n133["FirmwareParams"]
+    n60(["firmware_params"])
   end
-  n66 ==> n162
-  n66 ==> n163
+  n60 ==> n132
+  n60 ==> n133
 ```
 
 ## control
 
 ```mermaid
 flowchart LR
-  subgraph n187["keyboard.py"]
-    n165["RawKeymap"]
-    n123["RawKeyboardControl"]
+  subgraph n157["keyboard.py"]
+    n135["RawKeymap"]
+    n113["RawKeyboardControl"]
   end
-  subgraph n188["manual.py"]
-    n166["StickKeymap"]
-    n167["StickRates"]
-    n63["ManualPilot"]
+  subgraph n158["manual.py"]
+    n136["StickKeymap"]
+    n137["StickRates"]
+    n57["ManualPilot"]
   end
-  subgraph n189["mission.py"]
-    n168["Step"]
-    n169["Arm"]
-    n170["Disarm"]
-    n171["Takeoff"]
-    n172["Hover"]
-    n173["Goto"]
-    n174["Yaw"]
-    n175["Circle"]
-    n176["Flip"]
-    n177["Motors"]
-    n178["Land"]
-    n179["Mission"]
-    n180["MissionBuilder"]
-    n181["StepRecord"]
-    n64["MissionRunner"]
-    n182(["make_step"])
-    n183(["mission_from_dict"])
-    n65(["load_mission"])
+  subgraph n159["mission.py"]
+    n138["Step"]
+    n139["Arm"]
+    n140["Disarm"]
+    n141["Takeoff"]
+    n142["Hover"]
+    n143["Goto"]
+    n144["Yaw"]
+    n145["Circle"]
+    n146["Flip"]
+    n147["Motors"]
+    n148["Land"]
+    n149["Mission"]
+    n150["MissionBuilder"]
+    n151["StepRecord"]
+    n58["MissionRunner"]
+    n152(["make_step"])
+    n153(["mission_from_dict"])
+    n59(["load_mission"])
   end
-  subgraph n190["tuning.py"]
-    n184["Param"]
-    n185["TuningPanel"]
-    n186(["build_tuning_params"])
+  subgraph n160["tuning.py"]
+    n154["Param"]
+    n155["TuningPanel"]
+    n156(["build_tuning_params"])
   end
-  subgraph n191["physics/world.py"]
-    n82["PhysicsWorld"]
-  end
-  n169 -.-> n168
-  n175 -.-> n168
-  n170 -.-> n168
-  n176 -.-> n168
-  n173 -.-> n168
-  n172 -.-> n168
-  n178 -.-> n168
-  n177 -.-> n168
-  n171 -.-> n168
-  n174 -.-> n168
-  n123 ==> n165
-  n63 ==> n123
-  n63 ==> n166
-  n63 ==> n167
-  n180 ==> n173
-  n180 ==> n172
-  n180 ==> n178
-  n180 ==> n171
-  n180 ==> n174
-  n64 ==> n181
-  n65 ==> n179
-  n65 ==> n180
-  n182 ==> n175
-  n182 ==> n176
-  n182 ==> n173
-  n182 ==> n172
-  n182 ==> n178
-  n182 ==> n177
-  n182 ==> n171
-  n182 ==> n174
-  n183 ==> n179
-  n186 ==> n184
-  n123 --> n82
-  n176 --> n64
-  n64 --> n168
-  n65 --> n183
-  n183 --> n182
-  n185 --> n184
+  n139 -.-> n138
+  n145 -.-> n138
+  n140 -.-> n138
+  n146 -.-> n138
+  n143 -.-> n138
+  n142 -.-> n138
+  n148 -.-> n138
+  n147 -.-> n138
+  n141 -.-> n138
+  n144 -.-> n138
+  n113 ==> n135
+  n57 ==> n113
+  n57 ==> n136
+  n57 ==> n137
+  n150 ==> n143
+  n150 ==> n142
+  n150 ==> n148
+  n150 ==> n141
+  n150 ==> n144
+  n58 ==> n151
+  n59 ==> n149
+  n59 ==> n150
+  n152 ==> n145
+  n152 ==> n146
+  n152 ==> n143
+  n152 ==> n142
+  n152 ==> n148
+  n152 ==> n147
+  n152 ==> n141
+  n152 ==> n144
+  n153 ==> n149
+  n156 ==> n154
+  n146 --> n58
+  n58 --> n138
+  n59 --> n153
+  n153 --> n152
+  n155 --> n154
 ```
 
 ## fleet: files and roles
 
 ```mermaid
 flowchart LR
-  subgraph n213["config.py"]
-    n192["FormationConfig"]
-    n193["DroneSpec"]
-    n194["FleetConfig"]
-    n195(["fleet_from_dict"])
-    n196(["fleet_to_dict"])
-    n67(["load_fleet"])
-    n197(["save_fleet"])
+  subgraph n182["config.py"]
+    n161["FormationConfig"]
+    n162["DroneSpec"]
+    n163["FleetConfig"]
+    n164(["fleet_from_dict"])
+    n165(["fleet_to_dict"])
+    n61(["load_fleet"])
+    n166(["save_fleet"])
   end
-  subgraph n214["roles.py"]
-    n198["RoleContext"]
-    n199["Role"]
-    n200["_Leg"]
-    n201["Survey"]
-    n202["Search"]
-    n203["_Sighted"]
-    n204["Track"]
-    n205["_Follow"]
-    n206["Patrol"]
-    n207["_HoldUntil"]
-    n208["Relay"]
-    n209["_Begin"]
-    n210["WaitClear"]
-    n211["Script"]
-    n212(["make_role"])
+  subgraph n183["roles.py"]
+    n167["RoleContext"]
+    n168["Role"]
+    n169["_Leg"]
+    n170["Survey"]
+    n171["Search"]
+    n172["_Sighted"]
+    n173["Track"]
+    n174["_Follow"]
+    n175["Patrol"]
+    n176["_HoldUntil"]
+    n177["Relay"]
+    n178["_Begin"]
+    n179["WaitClear"]
+    n180["Script"]
+    n181(["make_role"])
   end
-  subgraph n215["control/mission.py"]
-    n175["Circle"]
-    n176["Flip"]
-    n173["Goto"]
-    n172["Hover"]
-    n168["Step"]
-    n174["Yaw"]
+  subgraph n184["control/mission.py"]
+    n145["Circle"]
+    n146["Flip"]
+    n143["Goto"]
+    n142["Hover"]
+    n138["Step"]
+    n144["Yaw"]
   end
-  subgraph n216["physics/payload.py"]
-    n150(["footprint_radius"])
+  subgraph n185["physics/payload.py"]
+    n128(["footprint_radius"])
   end
-  n206 -.-> n199
-  n208 -.-> n199
-  n211 -.-> n199
-  n202 -.-> n199
-  n201 -.-> n199
-  n204 -.-> n202
-  n210 -.-> n168
-  n209 -.-> n168
-  n205 -.-> n168
-  n207 -.-> n168
-  n200 -.-> n173
-  n194 ==> n198
-  n195 ==> n194
-  n195 ==> n192
-  n208 ==> n207
-  n199 ==> n200
-  n211 ==> n175
-  n211 ==> n176
-  n211 ==> n173
-  n211 ==> n172
-  n211 ==> n174
-  n211 ==> n210
-  n211 ==> n209
-  n204 ==> n205
-  n204 ==> n203
-  n212 ==> n199
-  n194 --> n199
-  n194 --> n150
-  n67 --> n195
-  n197 --> n196
-  n211 --> n206
-  n211 --> n208
-  n211 --> n198
-  n211 --> n202
-  n211 --> n201
-  n211 --> n212
-  n204 --> n199
-  n205 --> n203
-  n200 --> n204
+  n175 -.-> n168
+  n177 -.-> n168
+  n180 -.-> n168
+  n171 -.-> n168
+  n170 -.-> n168
+  n173 -.-> n171
+  n179 -.-> n138
+  n178 -.-> n138
+  n174 -.-> n138
+  n176 -.-> n138
+  n169 -.-> n143
+  n163 ==> n167
+  n164 ==> n163
+  n164 ==> n161
+  n177 ==> n176
+  n168 ==> n169
+  n180 ==> n145
+  n180 ==> n146
+  n180 ==> n143
+  n180 ==> n142
+  n180 ==> n144
+  n180 ==> n179
+  n180 ==> n178
+  n173 ==> n174
+  n173 ==> n172
+  n181 ==> n168
+  n163 --> n168
+  n163 --> n128
+  n61 --> n164
+  n166 --> n165
+  n180 --> n175
+  n180 --> n177
+  n180 --> n167
+  n180 --> n171
+  n180 --> n170
+  n180 --> n181
+  n173 --> n168
+  n174 --> n172
+  n169 --> n173
 ```
 
 ## fleet: coordinator
 
 ```mermaid
 flowchart LR
-  subgraph n229["avoidance.py"]
-    n217["Beacons"]
+  subgraph n198["avoidance.py"]
+    n186["Beacons"]
   end
-  subgraph n230["coordinator.py"]
-    n218["SpeedProfile"]
-    n219["Phase"]
-    n220["Sync"]
-    n221["FormationMove"]
-    n222["FleetRunner"]
-    n223["Handover"]
-    n224["Layout"]
-    n124["Coordinator"]
-    n225(["fleet_layout"])
-    n68(["build_fleet"])
+  subgraph n199["coordinator.py"]
+    n187["SpeedProfile"]
+    n188["Phase"]
+    n189["Sync"]
+    n190["FormationMove"]
+    n191["FleetRunner"]
+    n192["Handover"]
+    n193["Layout"]
+    n114["Coordinator"]
+    n194(["fleet_layout"])
+    n62(["build_fleet"])
   end
-  subgraph n231["formations.py"]
-    n226(["slot_offsets"])
-    n227(["assign_slots"])
+  subgraph n200["formations.py"]
+    n195(["slot_offsets"])
+    n196(["assign_slots"])
   end
-  subgraph n232["control/mission.py"]
-    n169["Arm"]
-    n170["Disarm"]
-    n173["Goto"]
-    n178["Land"]
-    n179["Mission"]
-    n64["MissionRunner"]
-    n168["Step"]
-    n171["Takeoff"]
+  subgraph n201["control/mission.py"]
+    n139["Arm"]
+    n140["Disarm"]
+    n143["Goto"]
+    n148["Land"]
+    n149["Mission"]
+    n58["MissionRunner"]
+    n138["Step"]
+    n141["Takeoff"]
   end
-  subgraph n233["firmware/params.py"]
-    n66(["firmware_params"])
+  subgraph n202["firmware/params.py"]
+    n60(["firmware_params"])
   end
-  subgraph n234["fleet/config.py"]
-    n194["FleetConfig"]
+  subgraph n203["fleet/config.py"]
+    n163["FleetConfig"]
   end
-  subgraph n235["fleet/roles.py"]
-    n199["Role"]
-    n210["WaitClear"]
+  subgraph n204["fleet/roles.py"]
+    n168["Role"]
+    n179["WaitClear"]
   end
-  subgraph n236["fleet/simulation.py"]
-    n228["FleetSimulation"]
+  subgraph n205["fleet/simulation.py"]
+    n197["FleetSimulation"]
   end
-  subgraph n237["physics/payload.py"]
-    n150(["footprint_radius"])
+  subgraph n206["physics/payload.py"]
+    n128(["footprint_radius"])
   end
-  n222 -.-> n64
-  n221 -.-> n168
-  n219 -.-> n168
-  n220 -.-> n168
-  n124 ==> n169
-  n124 ==> n170
-  n124 ==> n173
-  n124 ==> n178
-  n124 ==> n179
-  n124 ==> n171
-  n124 ==> n217
-  n124 ==> n222
-  n124 ==> n221
-  n124 ==> n223
-  n124 ==> n219
-  n124 ==> n220
-  n124 ==> n210
-  n221 ==> n218
-  n68 ==> n124
-  n68 ==> n228
-  n225 ==> n224
-  n124 --> n168
-  n124 --> n66
-  n124 --> n194
-  n124 --> n225
-  n124 --> n199
-  n124 --> n150
-  n222 --> n168
-  n222 --> n217
-  n222 --> n124
-  n221 --> n124
-  n219 --> n124
-  n220 --> n124
-  n225 --> n227
-  n225 --> n226
+  n191 -.-> n58
+  n190 -.-> n138
+  n188 -.-> n138
+  n189 -.-> n138
+  n114 ==> n139
+  n114 ==> n140
+  n114 ==> n143
+  n114 ==> n148
+  n114 ==> n149
+  n114 ==> n141
+  n114 ==> n186
+  n114 ==> n191
+  n114 ==> n190
+  n114 ==> n192
+  n114 ==> n188
+  n114 ==> n189
+  n114 ==> n179
+  n190 ==> n187
+  n62 ==> n114
+  n62 ==> n197
+  n194 ==> n193
+  n114 --> n138
+  n114 --> n60
+  n114 --> n163
+  n114 --> n194
+  n114 --> n168
+  n114 --> n128
+  n191 --> n138
+  n191 --> n186
+  n191 --> n114
+  n190 --> n114
+  n188 --> n114
+  n189 --> n114
+  n194 --> n196
+  n194 --> n195
 ```
 
 ## fleet: simulation and logs
 
 ```mermaid
 flowchart LR
-  subgraph n243["flight_log.py"]
-    n69["FlightLog"]
-    n238(["write_npz"])
-    n239(["read_npz"])
-    n70(["default_log_path"])
-    n71(["load_flight_log"])
-    n240(["sample_states"])
-    n72(["states_at"])
+  subgraph n212["flight_log.py"]
+    n63["FlightLog"]
+    n207(["write_npz"])
+    n208(["read_npz"])
+    n64(["default_log_path"])
+    n65(["load_flight_log"])
+    n209(["sample_states"])
+    n66(["states_at"])
   end
-  subgraph n244["motor_log.py"]
-    n73["MotorLog"]
-    n74["MotorLogRecorder"]
-    n125["_RecordedPower"]
-    n75["PositionRun"]
-    n77(["motor_log_path"])
-    n78(["position_log_path"])
-    n76(["load_log"])
+  subgraph n213["motor_log.py"]
+    n67["MotorLog"]
+    n68["MotorLogRecorder"]
+    n115["_RecordedPower"]
+    n69["PositionRun"]
+    n71(["motor_log_path"])
+    n72(["position_log_path"])
+    n70(["load_log"])
   end
-  subgraph n245["simulation.py"]
-    n241["FleetObservation"]
-    n242["FleetListener"]
-    n228["FleetSimulation"]
+  subgraph n214["simulation.py"]
+    n210["FleetObservation"]
+    n211["FleetListener"]
+    n197["FleetSimulation"]
   end
-  subgraph n246["fleet/config.py"]
-    n195(["fleet_from_dict"])
-    n196(["fleet_to_dict"])
+  subgraph n215["fleet/config.py"]
+    n164(["fleet_from_dict"])
+    n165(["fleet_to_dict"])
   end
-  subgraph n247["fleet/coordinator.py"]
-    n124["Coordinator"]
+  subgraph n216["fleet/coordinator.py"]
+    n114["Coordinator"]
   end
-  subgraph n248["physics/payload.py"]
-    n149["MovingMarker"]
-    n152(["link_matrix"])
-    n151(["visible_markers"])
+  subgraph n217["physics/payload.py"]
+    n127["MovingMarker"]
+    n130(["link_matrix"])
+    n129(["visible_markers"])
   end
-  subgraph n249["physics/rigid_body.py"]
-    n81["RigidBodyState"]
+  subgraph n218["sim.py"]
+    n111["FixedStepLoop"]
+    n78["Simulation"]
   end
-  subgraph n250["sim.py"]
-    n121["FixedStepLoop"]
-    n86["Simulation"]
-  end
-  n228 -.-> n121
-  n71 ==> n69
-  n74 ==> n73
-  n75 ==> n69
-  n75 ==> n125
-  n75 ==> n228
-  n76 ==> n73
-  n228 ==> n241
-  n228 ==> n149
-  n228 ==> n81
-  n228 ==> n86
-  n69 --> n196
-  n69 --> n238
-  n71 --> n195
-  n71 --> n239
-  n73 --> n196
-  n73 --> n238
-  n74 --> n124
-  n75 --> n240
-  n76 --> n195
-  n76 --> n71
-  n76 --> n239
-  n228 --> n124
-  n228 --> n74
-  n228 --> n242
-  n228 --> n152
-  n228 --> n151
+  n197 -.-> n111
+  n65 ==> n63
+  n68 ==> n67
+  n69 ==> n63
+  n69 ==> n115
+  n69 ==> n197
+  n70 ==> n67
+  n197 ==> n210
+  n197 ==> n127
+  n197 ==> n78
+  n63 --> n165
+  n63 --> n207
+  n65 --> n164
+  n65 --> n208
+  n67 --> n165
+  n67 --> n207
+  n68 --> n114
+  n69 --> n209
+  n70 --> n164
+  n70 --> n65
+  n70 --> n208
+  n197 --> n114
+  n197 --> n211
+  n197 --> n130
+  n197 --> n129
 ```
 
 ## viz: one drone
 
 ```mermaid
 flowchart LR
-  subgraph n271["app.py"]
-    n251["PilotUI"]
-    n91["PassivePilotUI"]
-    n252["KeyScript"]
-    n253["CameraRig"]
-    n254["LineEntity"]
-    n255["DroneViewer"]
-    n256(["open_window"])
-    n257(["build_scene"])
-    n258(["handle_clock_key"])
-    n259(["finish_auto_exit"])
-    n92(["run_viewer"])
+  subgraph n239["app.py"]
+    n219["PilotUI"]
+    n83["PassivePilotUI"]
+    n220["KeyScript"]
+    n221["CameraRig"]
+    n222["LineEntity"]
+    n223["DroneViewer"]
+    n224(["open_window"])
+    n225(["build_scene"])
+    n226(["handle_clock_key"])
+    n227(["finish_auto_exit"])
+    n84(["run_viewer"])
   end
-  subgraph n272["drone_model.py"]
-    n260["DroneModel"]
-    n261(["set_local_transform"])
-    n262(["disc_mesh"])
+  subgraph n240["drone_model.py"]
+    n228["DroneModel"]
+    n229(["set_local_transform"])
+    n230(["disc_mesh"])
   end
-  subgraph n273["hud.py"]
-    n263["MotorBars"]
-    n264["Backdrop"]
-    n265["Hud"]
+  subgraph n241["hud.py"]
+    n231["MotorBars"]
+    n232["Backdrop"]
+    n233["Hud"]
   end
-  subgraph n274["transforms.py"]
-    n266(["to_ursina"])
-    n267(["rotation_to_ursina"])
-    n268(["panda_matrix_rows"])
-    n269(["rot_z"])
+  subgraph n242["transforms.py"]
+    n234(["to_ursina"])
+    n235(["rotation_to_ursina"])
+    n236(["panda_matrix_rows"])
+    n237(["rot_z"])
   end
-  subgraph n275["control/manual.py"]
-    n63["ManualPilot"]
+  subgraph n243["control/manual.py"]
+    n57["ManualPilot"]
   end
-  subgraph n276["control/tuning.py"]
-    n185["TuningPanel"]
-    n186(["build_tuning_params"])
+  subgraph n244["control/tuning.py"]
+    n155["TuningPanel"]
+    n156(["build_tuning_params"])
   end
-  subgraph n277["physics/environment.py"]
-    n143["Environment"]
+  subgraph n245["replay.py"]
+    n76["ReplayPilotUI"]
   end
-  subgraph n278["physics/world.py"]
-    n82["PhysicsWorld"]
+  subgraph n246["sim.py"]
+    n111["FixedStepLoop"]
   end
-  subgraph n279["replay.py"]
-    n84["ReplayPilotUI"]
+  subgraph n247["telemetry.py"]
+    n80["TelemetryRecorder"]
   end
-  subgraph n280["sim.py"]
-    n121["FixedStepLoop"]
+  subgraph n248["viz/terrain.py"]
+    n238["Terrain"]
   end
-  subgraph n281["telemetry.py"]
-    n88["TelemetryRecorder"]
-  end
-  subgraph n282["viz/terrain.py"]
-    n270["Terrain"]
-  end
-  n255 ==> n253
-  n255 ==> n254
-  n255 ==> n260
-  n255 ==> n264
-  n255 ==> n265
-  n257 ==> n270
-  n92 ==> n185
-  n92 ==> n88
-  n92 ==> n255
-  n92 ==> n252
-  n265 ==> n264
-  n265 ==> n263
-  n253 --> n266
-  n255 --> n63
-  n255 --> n185
-  n255 --> n84
-  n255 --> n121
-  n255 --> n88
-  n255 --> n252
-  n255 --> n91
-  n255 --> n251
-  n255 --> n257
-  n255 --> n259
-  n255 --> n258
-  n255 --> n262
-  n255 --> n261
-  n255 --> n270
-  n254 --> n266
-  n257 --> n261
-  n92 --> n186
-  n92 --> n256
-  n260 --> n262
-  n260 --> n261
-  n260 --> n269
-  n262 --> n266
-  n261 --> n268
-  n265 --> n143
-  n265 --> n82
-  n268 --> n267
-  n268 --> n266
+  n223 ==> n221
+  n223 ==> n222
+  n223 ==> n228
+  n223 ==> n232
+  n223 ==> n233
+  n225 ==> n238
+  n84 ==> n155
+  n84 ==> n80
+  n84 ==> n223
+  n84 ==> n220
+  n233 ==> n232
+  n233 ==> n231
+  n221 --> n234
+  n223 --> n57
+  n223 --> n155
+  n223 --> n76
+  n223 --> n111
+  n223 --> n80
+  n223 --> n220
+  n223 --> n83
+  n223 --> n219
+  n223 --> n225
+  n223 --> n227
+  n223 --> n226
+  n223 --> n230
+  n223 --> n229
+  n223 --> n238
+  n222 --> n234
+  n225 --> n229
+  n84 --> n156
+  n84 --> n224
+  n228 --> n230
+  n228 --> n229
+  n228 --> n237
+  n230 --> n234
+  n229 --> n236
+  n236 --> n235
+  n236 --> n234
 ```
 
 ## viz: terrain
 
 ```mermaid
 flowchart LR
-  subgraph n298["terrain.py"]
-    n283["Sky"]
-    n270["Terrain"]
-    n284(["value_noise"])
-    n285(["fractal_noise"])
-    n286(["smoothstep"])
-    n287(["land_height"])
-    n288(["haze"])
-    n289(["land_colors"])
-    n290(["land_grid"])
-    n291(["tree_positions"])
-    n292(["tree_faces"])
-    n293(["tree_shadows"])
-    n294(["grass_faces"])
-    n295(["ground_image"])
-    n296(["leaf_image"])
-    n297(["sky_image"])
+  subgraph n264["terrain.py"]
+    n249["Sky"]
+    n238["Terrain"]
+    n250(["value_noise"])
+    n251(["fractal_noise"])
+    n252(["smoothstep"])
+    n253(["land_height"])
+    n254(["haze"])
+    n255(["land_colors"])
+    n256(["land_grid"])
+    n257(["tree_positions"])
+    n258(["tree_faces"])
+    n259(["tree_shadows"])
+    n260(["grass_faces"])
+    n261(["ground_image"])
+    n262(["leaf_image"])
+    n263(["sky_image"])
   end
-  n270 ==> n283
-  n283 --> n297
-  n270 --> n294
-  n270 --> n295
-  n270 --> n290
-  n270 --> n296
-  n270 --> n292
-  n270 --> n293
-  n285 --> n284
-  n289 --> n285
-  n289 --> n288
-  n289 --> n286
-  n290 --> n289
-  n290 --> n287
-  n287 --> n285
-  n287 --> n286
-  n297 --> n285
-  n297 --> n286
-  n292 --> n285
-  n292 --> n288
-  n292 --> n287
-  n292 --> n291
-  n291 --> n285
-  n291 --> n286
-  n293 --> n291
+  n238 ==> n249
+  n249 --> n263
+  n238 --> n260
+  n238 --> n261
+  n238 --> n256
+  n238 --> n262
+  n238 --> n258
+  n238 --> n259
+  n251 --> n250
+  n255 --> n251
+  n255 --> n254
+  n255 --> n252
+  n256 --> n255
+  n256 --> n253
+  n253 --> n251
+  n253 --> n252
+  n263 --> n251
+  n263 --> n252
+  n258 --> n251
+  n258 --> n254
+  n258 --> n253
+  n258 --> n257
+  n257 --> n251
+  n257 --> n252
+  n259 --> n257
 ```
 
 ## web: fleets
 
 ```mermaid
 flowchart LR
-  subgraph n315["app.py"]
-    n299["Refused"]
-    n300["Job"]
-    n93["FleetApp"]
+  subgraph n281["app.py"]
+    n265["Refused"]
+    n266["Job"]
+    n85["FleetApp"]
   end
-  subgraph n316["flight.py"]
-    n301(["flight_area"])
-    n302(["describe_flight"])
-    n303(["flight_states"])
+  subgraph n282["flight.py"]
+    n267(["flight_area"])
+    n268(["describe_flight"])
+    n269(["flight_states"])
   end
-  subgraph n317["form.py"]
-    n94(["default_fleet"])
-    n304(["to_text"])
-    n305(["from_text"])
-    n306(["step_text"])
-    n307(["to_form"])
-    n308(["to_fleet"])
-    n309(["with_drone_count"])
-    n310(["choices"])
-    n311(["map_data"])
+  subgraph n283["form.py"]
+    n86(["default_fleet"])
+    n270(["to_text"])
+    n271(["from_text"])
+    n272(["step_text"])
+    n273(["to_form"])
+    n274(["to_fleet"])
+    n275(["with_drone_count"])
+    n276(["choices"])
+    n277(["map_data"])
   end
-  subgraph n318["server.py"]
-    n312["Handler"]
-    n313["Server"]
-    n314(["make_server"])
-    n95(["serve"])
+  subgraph n284["server.py"]
+    n278["Handler"]
+    n279["Server"]
+    n280(["make_server"])
+    n87(["serve"])
   end
-  subgraph n319["fleet/config.py"]
-    n195(["fleet_from_dict"])
-    n196(["fleet_to_dict"])
-    n67(["load_fleet"])
-    n197(["save_fleet"])
+  subgraph n285["fleet/config.py"]
+    n164(["fleet_from_dict"])
+    n165(["fleet_to_dict"])
+    n61(["load_fleet"])
+    n166(["save_fleet"])
   end
-  subgraph n320["fleet/coordinator.py"]
-    n225(["fleet_layout"])
+  subgraph n286["fleet/coordinator.py"]
+    n194(["fleet_layout"])
   end
-  subgraph n321["fleet/flight_log.py"]
-    n69["FlightLog"]
-    n70(["default_log_path"])
-    n71(["load_flight_log"])
+  subgraph n287["fleet/flight_log.py"]
+    n63["FlightLog"]
+    n64(["default_log_path"])
+    n65(["load_flight_log"])
   end
-  subgraph n322["fleet/motor_log.py"]
-    n73["MotorLog"]
-    n74["MotorLogRecorder"]
-    n75["PositionRun"]
-    n77(["motor_log_path"])
+  subgraph n288["fleet/motor_log.py"]
+    n67["MotorLog"]
+    n68["MotorLogRecorder"]
+    n69["PositionRun"]
+    n71(["motor_log_path"])
   end
-  subgraph n323["fleet/roles.py"]
-    n199["Role"]
+  subgraph n289["fleet/roles.py"]
+    n168["Role"]
   end
-  subgraph n324["headless.py"]
-    n79["FleetRun"]
+  subgraph n290["headless.py"]
+    n73["FleetRun"]
   end
-  subgraph n325["telemetry.py"]
-    n89(["fleet_recorders"])
-    n90(["write_fleet_csvs"])
+  subgraph n291["telemetry.py"]
+    n81(["fleet_recorders"])
+    n82(["write_fleet_csvs"])
   end
-  n93 ==> n300
-  n93 ==> n299
-  n300 ==> n74
-  n300 ==> n75
-  n300 ==> n79
-  n314 ==> n313
-  n93 --> n67
-  n93 --> n197
-  n93 --> n225
-  n93 --> n70
-  n93 --> n71
-  n93 --> n302
-  n93 --> n303
-  n93 --> n310
-  n93 --> n94
-  n93 --> n311
-  n93 --> n308
-  n93 --> n307
-  n93 --> n309
-  n300 --> n69
-  n300 --> n73
-  n300 --> n77
-  n300 --> n89
-  n300 --> n90
-  n302 --> n199
-  n302 --> n301
-  n301 --> n225
-  n301 --> n199
-  n310 --> n304
-  n94 --> n195
-  n311 --> n199
-  n308 --> n195
-  n308 --> n305
-  n307 --> n196
-  n307 --> n304
-  n309 --> n305
-  n309 --> n304
-  n95 --> n314
+  n85 ==> n266
+  n85 ==> n265
+  n266 ==> n68
+  n266 ==> n69
+  n266 ==> n73
+  n280 ==> n279
+  n85 --> n61
+  n85 --> n166
+  n85 --> n194
+  n85 --> n64
+  n85 --> n65
+  n85 --> n268
+  n85 --> n269
+  n85 --> n276
+  n85 --> n86
+  n85 --> n277
+  n85 --> n274
+  n85 --> n273
+  n85 --> n275
+  n266 --> n63
+  n266 --> n67
+  n266 --> n71
+  n266 --> n81
+  n266 --> n82
+  n268 --> n168
+  n268 --> n267
+  n267 --> n194
+  n267 --> n168
+  n276 --> n270
+  n86 --> n164
+  n277 --> n168
+  n274 --> n164
+  n274 --> n271
+  n273 --> n165
+  n273 --> n270
+  n275 --> n271
+  n275 --> n270
+  n87 --> n280
 ```

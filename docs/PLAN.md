@@ -175,6 +175,7 @@ Added once all stages were done:
 - **Avoidance by radio:** drones on their own scripts tell each other where they are and where they are going, and keep a minimum distance chosen before the flight with the smallest possible dodge.
 - **Fleets in the browser:** planning, computing and watching them on a local web page.
 - **Firmware in C++:** the flight controller and the avoidance rule, compiled and called by the Python simulation.
+- **Physics in C++:** the same equations, about ten times faster.
 - **A generated landscape** in the 3D view.
 
 `docs/USAGE.md` describes how to use them and `docs/DESIGN.md` how they work.

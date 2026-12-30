@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from dronesim.config import load_config
-from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.physics import RigidBodyState
 from dronesim.sim import MAX_FRAME_TIME, Simulation, TimedCommandSequence
 
 CFG = load_config()
@@ -91,3 +91,28 @@ def test_timed_sequence_switches_segments_and_holds_last():
     assert seq.tick(1.0, CONTROL_DT) == pytest.approx([1] * 4)
     assert seq.tick(1.6, CONTROL_DT) == pytest.approx([0.5] * 4)
     assert seq.tick(99.0, CONTROL_DT) == pytest.approx([0.5] * 4)
+
+
+def test_many_ticks_at_once_are_the_same_as_one_by_one():
+    at_once, one_by_one = make_sim(), make_sim()
+    at_once.run(7)      # not a whole number of control periods
+    at_once.run(94)
+    for _ in range(101):
+        one_by_one.step()
+    assert at_once.steps == one_by_one.steps == 101 and at_once.time == one_by_one.time
+    assert at_once.source.ticks == one_by_one.source.ticks
+    a, b = at_once.world.drone.state, one_by_one.world.drone.state
+    assert (a.position == b.position).all() and (a.velocity == b.velocity).all() and (a.quat == b.quat).all()
+
+
+def test_results_of_the_physics_cannot_be_changed_by_accident():
+    world = make_sim().world
+    with pytest.raises(ValueError, match="read-only"):
+        world.drone.state.position[2] = 5.0
+    world.drone.state.position = [0.0, 0.0, 5.0]
+    assert world.drone.body.state.position[2] == 5.0
+    kept = world.drone.state.copy()
+    world.drone.motors.health[1] = 0.5              # a live view
+    world.step([0.0] * 4, 10)
+    assert kept.position[2] == 5.0 > world.drone.state.position[2]
+    assert world.drone.motors.health == pytest.approx([1.0, 0.5, 1.0, 1.0])

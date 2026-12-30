@@ -12,6 +12,7 @@ the drone's configuration and the gust seed, and stage 2 repeats the flight to t
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -179,7 +180,8 @@ class PositionRun:
     def work(self, wall_seconds: float = float("inf")) -> None:
         start = now = time.perf_counter()
         while not self.done and now - start < wall_seconds:
-            self.sim.step()
+            until_record = math.ceil((self._next - self.sim.time - 1e-9) / self.sim.dt)
+            self.sim.run(min(max(1, until_record), self.motor_log.steps - self.sim.steps))
             if self.sim.time + 1e-9 >= self._next or self.done:
                 self._record()
             now = time.perf_counter()

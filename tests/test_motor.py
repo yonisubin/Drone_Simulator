@@ -3,9 +3,7 @@ import pytest
 
 from dronesim.config import load_config
 from dronesim.math3d import quat_to_euler
-from dronesim.physics.drone import DronePhysics
-from dronesim.physics.motor import MotorArray
-from dronesim.physics.rigid_body import RigidBodyState
+from dronesim.physics import DronePhysics, MotorArray, RigidBodyState
 
 CFG = load_config()
 DT = CFG.sim.dt

@@ -1,7 +1,5 @@
 // Python bindings of the C++ firmware in /firmware. Only conversions happen here, nothing that flies the drone.
 #include <pybind11/native_enum.h>
-#include <pybind11/numpy.h>
-#include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
 #include <initializer_list>
@@ -9,55 +7,22 @@
 #include <utility>
 #include <vector>
 
+#include "../numpy_vectors.hpp"
 #include "avoidance.hpp"
 #include "flight_controller.hpp"
 
-namespace py = pybind11;
 using namespace pybind11::literals;
 using namespace fw;
 
-namespace {
-
-using Array = py::array_t<double, py::array::c_style | py::array::forcecast>;
-
-// --- vectors <-> numpy (always copies, so what Python holds never changes behind its back)
-
-Array to_array(std::initializer_list<double> values) {
-    Array out(static_cast<py::ssize_t>(values.size()));
-    std::copy(values.begin(), values.end(), out.mutable_data());
-    return out;
-}
-Array to_py(Vec2 v) { return to_array({v.x, v.y}); }
-Array to_py(Vec3 v) { return to_array({v.x, v.y, v.z}); }
-Array to_py(Quat q) { return to_array({q.w, q.x, q.y, q.z}); }
-Array to_py(const MotorCommand& c) { return to_array({c.u[0], c.u[1], c.u[2], c.u[3]}); }
-
-Array numbers(py::handle value, py::ssize_t count) {
-    Array a = Array::ensure(value);
-    if (!a) throw py::error_already_set();
-    if (a.ndim() != 1 || a.shape(0) != count) throw py::value_error("expected " + std::to_string(count) + " numbers");
-    return a;
-}
-template <class T> T from_py(py::handle value);
-template <> Vec2 from_py(py::handle value) {
-    const Array a = numbers(value, 2);
-    return {a.data()[0], a.data()[1]};
-}
-template <> Vec3 from_py(py::handle value) {
-    const Array a = numbers(value, 3);
-    return {a.data()[0], a.data()[1], a.data()[2]};
-}
-template <> Quat from_py(py::handle value) {
-    const Array a = numbers(value, 4);
-    return {a.data()[0], a.data()[1], a.data()[2], a.data()[3]};
-}
-template <> MotorCommand from_py(py::handle value) {
+inline Array to_py(const MotorCommand& c) { return to_array({c.u[0], c.u[1], c.u[2], c.u[3]}); }
+template <> inline MotorCommand from_py(py::handle value) {
     const Array a = numbers(value, kMotors);
     MotorCommand c;
     std::copy(a.data(), a.data() + kMotors, c.u);
     return c;
 }
-template <> double from_py(py::handle value) { return value.cast<double>(); }
+
+namespace {
 
 // --- enums as the strings that the rest of the simulator uses
 
@@ -79,8 +44,6 @@ template <class E> E named(const Names<E>& names, const std::string& name) {
 }
 
 // --- configuration: read from the dataclasses in config.py and params.py
-
-double number(py::handle o, const char* name) { return o.attr(name).cast<double>(); }
 
 PidGains gains(py::handle o) { return {number(o, "kp"), number(o, "ki"), number(o, "kd"), number(o, "i_limit")}; }
 
