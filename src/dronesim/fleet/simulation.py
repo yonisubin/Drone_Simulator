@@ -5,6 +5,7 @@ seed, so they all fly in the same air, but each has its own sensor noise and bia
 
 The fleet also models what only exists between drones: collisions. Two airborne drones closer
 than one airframe width lose their rotors and fall. Rotor wash on other drones is not modelled.
+Planned failures do the same to a single drone at a given moment.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ class FleetObservation:
     """What the payloads report: per drone the markers in view, and who is in radio range of whom."""
 
     t: float
-    seen: list[list[str]]
+    seen: list[dict[str, np.ndarray]]   # marker -> how far (east, north) of the drone it is, m
     links: np.ndarray
 
 
@@ -45,8 +46,9 @@ class FleetListener(Protocol):
 class FleetSimulation(FixedStepLoop):
     def __init__(self, cfg: DroneConfig, sources: list[CommandSource], pads,
                  listener: FleetListener | None = None, markers=(), camera_fov: float = 60.0,
-                 radio_range: float = 60.0, with_sensors: bool = True) -> None:
-        """pads: one (x, y) start position per source, world ENU, m. markers: (name, (x, y)) pairs."""
+                 radio_range: float = 60.0, with_sensors: bool = True,
+                 failures: dict[int, float] | None = None) -> None:
+        """pads: one (x, y) start position per source, world ENU, m. failures: drone index -> time, s."""
         super().__init__()
         if len(sources) != len(pads) or not sources:
             raise ValueError("need one pad per command source, and at least one drone")
@@ -54,6 +56,7 @@ class FleetSimulation(FixedStepLoop):
         self.dt = cfg.sim.dt
         self.listener = listener
         self.on_command: Callable[[np.ndarray], None] | None = None  # gets all commands (n, 4) every control tick
+        self.failures = failures or {}
         self.markers, self.camera_fov, self.radio_range = tuple(markers), camera_fov, radio_range
         self.collision_distance = 2.0 * (cfg.frame.arm_length + cfg.aero.rotor_radius)
         self.sims = [
@@ -113,10 +116,14 @@ class FleetSimulation(FixedStepLoop):
 
     def _observation(self) -> FleetObservation:
         positions = self.positions
-        return FleetObservation(self.time, [visible_markers(p, self.camera_fov, self.markers) for p in positions],
+        return FleetObservation(self.time,
+                                [visible_markers(p, self.camera_fov, self.markers, self.time) for p in positions],
                                 link_matrix(positions, self.radio_range))
 
     def _check_losses(self) -> None:
+        for i, t in self.failures.items():
+            if self.time >= t and i not in self.lost and not self.sims[i].world.drone.body.on_ground:
+                self.disable(i, "motor failure")
         for i, sim in enumerate(self.sims):
             if sim.world.drone.body.crashed:
                 self._mark_lost(i, "crashed")

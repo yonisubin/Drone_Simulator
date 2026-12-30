@@ -76,5 +76,17 @@
   "crowd_tight_extra_max": 9.625520110935959,
   "crowd_complete": 23,
   "crowd_count": 23,
-  "crowd_packed_closest": 3.163759750933999
+  "crowd_packed_closest": 3.163759750933999,
+  "takeover_outcome": "finished",
+  "takeover_time": 135.8999999999208,
+  "takeover_closest": 3.6439815698546405,
+  "takeover_coverage_before": 36.0,
+  "takeover_coverage_after": 100.0,
+  "takeover_tasks_finished": 2,
+  "takeover_tasks_dropped": 2,
+  "tracking_before": 21.000000000002217,
+  "tracking_total": 60.19999999993785,
+  "tracking_time": 125.19999999988961,
+  "tracking_distance": 0.39168647714668936,
+  "tracking_closest": 3.6698638755268425
 }

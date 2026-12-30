@@ -4,6 +4,9 @@ A role turns its parameters into mission steps and keeps score of its own task. 
 subclass `Role`, set `kind` and `defaults`, and add it to `ROLES`: the config loader and the
 setup screen pick it up from there. `Script` chains places, manoeuvres and the other roles.
 
+A role remembers how far it got, and `steps` only gives what is left to do. So if its drone is lost,
+another one can call `steps` again and carry on (after `leave_off` has noted where it stopped).
+
 Positions are world metres (x = east, y = north). Each drone works at its own altitude.
 """
 
@@ -16,12 +19,17 @@ from typing import Any
 import numpy as np
 
 from dronesim.control.mission import Circle, Flip, Goto, Hover, MissionError, Step, Yaw
+from dronesim.firmware.flight_controller import Setpoint
 
 WAYPOINT_RADIUS = 0.6   # m, how close counts as "reached" while working
 MAX_EXTENT = 200.0      # m, largest side or radius of a work area
 MIN_HEIGHT, MAX_HEIGHT = 3.0, 100.0  # m above the ground
 MAX_TURN_ACCEL = 3.0    # m/s^2 on a circle; the flight controller has 4
 MIN_SPEED, MAX_SPEED = 0.5, 4.0  # m/s; the top leaves margin below the flight controller's limit
+SEARCH_ROUNDS = 3       # times a tracker flies its search pattern before it gives up
+MAX_GUESS = 10.0        # s a target that is out of sight is assumed to keep walking as before
+LOST_AFTER = 2.0        # s out of sight before the tracker starts looking around
+SIGHTING_GAIN, SIGHTING_SPEED_GAIN = 0.5, 0.1   # how far a new sighting corrects the target's place and speed
 
 
 class FleetConfigError(ValueError):
@@ -80,6 +88,25 @@ class Role:
 
     def reset(self) -> None:
         """Forget the progress of the last run."""
+        self.leg = 0            # index in `path` of the waypoint being flown to
+        self.reached = 0        # waypoints flown to
+        self.left_at: np.ndarray | None = None  # world (x, y) where a drone broke off, until another gets there
+
+    satisfied = False           # nothing left to do, wherever the drone is on its path
+
+    def leave_off(self, position: np.ndarray) -> None:
+        """The drone at this world (x, y) stops working on the role; another may carry on from there."""
+        if self.leg > 0 and self.left_at is None:
+            self.left_at = np.array(position, dtype=float)
+
+    def path_left(self) -> np.ndarray:
+        """The world waypoints still to be flown to."""
+        rest = self.path()[self.leg:]
+        return rest if self.left_at is None else np.vstack([self.left_at, rest])
+
+    def time_left(self) -> float:
+        """About how long the rest takes once a drone is there, s."""
+        return 0.0 if self.satisfied else _length(self.path_left()) / self.speed
 
     def path(self) -> np.ndarray:
         """World waypoints (n, 2) in flying order."""
@@ -90,24 +117,53 @@ class Role:
         return self.path()
 
     def steps(self, ctx: RoleContext) -> list[Step]:
-        return self._legs(ctx, self.path())
-
-    def _legs(self, ctx: RoleContext, path: np.ndarray, cls: type[Goto] = Goto) -> list[Step]:
+        """What is left to do. All of it, before the first flight."""
+        if self.satisfied:
+            return []
+        path = self.path_left()
         lengths = [MAX_EXTENT * 2, *np.linalg.norm(np.diff(path, axis=0), axis=1)]
-        return [cls([*ctx.to_local(p), ctx.altitude], speed=self.speed, radius=WAYPOINT_RADIUS,
-                    heading=ctx.heading, timeout=ctx.patience + 20.0 + 2.0 * length / self.speed)
-                for p, length in zip(path, lengths)]
+        first = self.leg - (self.left_at is not None)
+        return [_Leg(self, None if first + k < self.leg else first + k, [*ctx.to_local(p), ctx.altitude],
+                     speed=self.speed, radius=WAYPOINT_RADIUS, heading=ctx.heading,
+                     timeout=ctx.patience + 20.0 + 2.0 * length / self.speed)
+                for k, (p, length) in enumerate(zip(path, lengths))]
 
-    def observe(self, t: float, position: np.ndarray, footprint: float, seen: list[str],
+    def observe(self, t: float, position: np.ndarray, footprint: float, seen: dict[str, np.ndarray],
                 linked: list[bool]) -> None:
         """Called at 5 Hz while the task runs.
 
         position: own estimated world position; footprint: camera radius on the ground, m;
-        seen: markers in view; linked: for every other active drone, whether it is in radio range.
+        seen: markers in view and how far (east, north) of the drone they are; linked: for every other active drone, whether it is in radio range.
         """
 
     def report(self) -> str:
         return ""
+
+
+def _length(path: np.ndarray) -> float:
+    return float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum())
+
+
+class _Leg(Goto):
+    """Flies to one waypoint of a role. number: its index in the path, None for the way back to where
+    another drone broke off."""
+
+    def __init__(self, role: Role, number: int | None, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.role, self.number = role, number
+
+    def start(self, run):
+        super().start(run)
+        if self.number is not None:
+            self.role.leg, self.role.left_at = self.number, None
+
+    def update(self, run, dt):
+        if self.role.satisfied:
+            return True
+        done = super().update(run, dt)
+        if done and self.number is not None:
+            self.role.reached += 1
+        return done
 
 
 class Survey(Role):
@@ -127,6 +183,7 @@ class Survey(Role):
         self.speed = number(speed, "speed", MIN_SPEED, MAX_SPEED)
 
     def reset(self):
+        super().reset()
         # 1 m cells, sampled at their centres.
         self.cells = [np.arange(lo + 0.5, hi, 1.0) for lo, hi in zip(self.low, self.high)]
         self.covered = np.zeros((len(self.cells[0]), len(self.cells[1])), dtype=bool)
@@ -161,15 +218,8 @@ class Survey(Role):
         return f"covered {self.coverage * 100:.0f}%"
 
 
-class _SearchLeg(Goto):
-    role: Search
-
-    def update(self, run, dt):
-        return self.role.satisfied or super().update(run, dt)
-
-
 class Search(Role):
-    """Expanding square from a centre, looking for stationary markers on the ground.
+    """Expanding square from a centre, looking for markers on the ground.
 
     expected: stop as soon as this many markers are found; 0 = always fly the whole pattern.
     """
@@ -185,6 +235,7 @@ class Search(Role):
         self.expected = int(number(expected, "expected", 0))
 
     def reset(self):
+        super().reset()
         self.found: dict[str, tuple[float, np.ndarray]] = {}  # marker -> (time, where we were)
 
     @property
@@ -201,12 +252,6 @@ class Search(Role):
             leg += 1
         return np.array(out)
 
-    def steps(self, ctx):
-        legs = self._legs(ctx, self.path(), _SearchLeg)
-        for leg in legs:
-            leg.role = self
-        return legs
-
     def observe(self, t, position, footprint, seen, linked):
         for name in seen:
             self.found.setdefault(name, (t, position[:2].copy()))
@@ -216,6 +261,117 @@ class Search(Role):
             return "found nothing"
         return "found " + ", ".join(f"{name} at t={t:.0f} s near ({p[0]:.0f}, {p[1]:.0f})"
                                     for name, (t, p) in self.found.items())
+
+
+class Track(Search):
+    """Find a marker, then stay above it while it moves. target: its name, None = the first one seen.
+
+    duration: s of having it in view. A drone that loses sight of the target flies on to where it should
+    be by now, then looks around in a widening spiral.
+    """
+
+    kind = "track"
+    defaults = {"target": None, "center": [0, 40], "radius": 20, "lane": 8, "speed": 3, "duration": 30}
+
+    def setup(self, target, center, radius, lane, speed, duration):
+        super().setup(center, radius, lane, speed, expected=1)
+        self.target = None if target is None else str(target)
+        self.duration = number(duration, "duration", 1.0, 3600.0)
+
+    def reset(self):
+        super().reset()
+        self.name = self.target                 # of the marker being tracked, once known
+        self.at: np.ndarray | None = None       # its estimated world (x, y)
+        self.velocity = np.zeros(2)
+        self.seen_at = -np.inf
+        self.followed = 0.0                     # s
+        self.following = False                  # a drone is on it now
+        self._distances: list[float] = []       # between drone and target, seen from above
+        self._observed = -np.inf
+
+    @property
+    def satisfied(self) -> bool:
+        return self.at is not None
+
+    def path(self):
+        return np.tile(super().path(), (SEARCH_ROUNDS, 1))
+
+    def path_left(self):
+        return super().path_left() if self.at is None else self.at[None, :]
+
+    def time_left(self):
+        return super().time_left() + self.duration - self.followed
+
+    def steps(self, ctx):
+        return [*super().steps(ctx), _Follow(self, ctx)]
+
+    def leave_off(self, position):
+        super().leave_off(position)
+        self.following = False
+
+    def sighting(self, t: float, name: str, position: np.ndarray) -> None:
+        """Somebody sees a marker at this world (x, y)."""
+        if self.name not in (None, name) or t <= self.seen_at:
+            return
+        gap = t - self.seen_at
+        if gap > LOST_AFTER:
+            self.name, self.at = name, position.copy()
+        else:
+            expected = self.at + self.velocity * gap
+            self.at = expected + SIGHTING_GAIN * (position - expected)
+            self.velocity = self.velocity + SIGHTING_SPEED_GAIN / gap * (position - expected)
+        self.seen_at = t
+
+    def observe(self, t, position, footprint, seen, linked):
+        for name, offset in seen.items():
+            self.sighting(t, name, position[:2] + offset)
+        if self.following and self.name in seen:
+            self.followed += min(t - self._observed, 0.5)
+            self._distances.append(float(np.hypot(*seen[self.name])))
+        self._observed = t
+
+    def report(self):
+        if self.at is None:
+            return "found nothing to track"
+        if not self._distances:
+            return f"on the way to {self.name}"
+        return (f"followed {self.name} for {self.followed:.0f}/{self.duration:.0f} s, "
+                f"{np.mean(self._distances):.1f} m away on average")
+
+
+class _Follow(Step):
+    kind = "follow"
+
+    def __init__(self, role: Track, ctx: RoleContext) -> None:
+        self.role, self.to_local, self.altitude = role, ctx.to_local, ctx.altitude
+        self.heading = np.radians(ctx.heading)
+        self.timeout = ctx.patience + 60.0 + 3.0 * (role.duration - role.followed) + 2.0 * MAX_EXTENT / role.speed
+
+    def start(self, run):
+        self.role.following = True
+        self.angle = 0.0        # how far along the spiral, rad
+
+    def update(self, run, dt):
+        r = self.role
+        if r.at is None or r.followed >= r.duration:
+            r.following = False
+            return True
+        unseen = run.time - r.seen_at
+        walking = r.velocity if unseen < MAX_GUESS else np.zeros(2)
+        spot = self.to_local(r.at + r.velocity * min(unseen, MAX_GUESS))
+        if unseen < LOST_AFTER:
+            self.angle = 0.0
+        elif self.angle > 0.0 or np.linalg.norm(run.fc.estimate.position[:2] - spot) < 0.5 * r.lane:
+            radius = min(r.lane * self.angle / (2.0 * np.pi), MAX_EXTENT)
+            self.angle += r.speed * dt / max(radius, 0.5 * r.lane)
+            spot = spot + radius * np.array([np.cos(self.angle), np.sin(self.angle)])
+        run.fc.setpoint = Setpoint(horizontal="position", position_xy=spot, feedforward_xy=walking,
+                                   max_speed=r.speed, vertical="altitude", altitude=self.altitude,
+                                   heading="yaw", yaw=self.heading)
+        return False
+
+    def describe(self):
+        return f"follow {self.role.name}" if self.angle == 0.0 else f"look for {self.role.name}"
 
 
 class Patrol(Role):
@@ -231,43 +387,26 @@ class Patrol(Role):
         self.laps = int(number(laps, "laps", 1, 50))
         self.speed = number(speed, "speed", MIN_SPEED, MAX_SPEED)
 
-    def reset(self):
-        self.reached = 0  # waypoints flown to
-
     def path(self):
         return np.vstack([np.tile(self.corners, (self.laps, 1)), self.corners[:1]])
 
     def outline(self):
         return np.vstack([self.corners, self.corners[:1]])
 
-    def steps(self, ctx):
-        legs = self._legs(ctx, self.path(), _PatrolLeg)
-        for leg in legs:
-            leg.role = self
-        return legs
-
     def report(self):
         return f"{max(0, self.reached - 1) // len(self.corners)}/{self.laps} laps"
-
-
-class _PatrolLeg(Goto):
-    role: Patrol
-
-    def update(self, run, dt):
-        done = super().update(run, dt)
-        if done:
-            self.role.reached += 1
-        return done
 
 
 class _HoldUntil(Step):
     kind = "relay"
 
-    def __init__(self, done: Callable[[], bool], duration: float) -> None:
-        self.done, self.duration = done, duration
-        self.timeout = duration + 1.0 if duration else float("inf")
+    def __init__(self, role: Relay, done: Callable[[], bool]) -> None:
+        self.role, self.done, self.duration = role, done, max(role.duration - role.held, 0.01) if role.duration else 0.0
+        self.before = role.held
+        self.timeout = self.duration + 1.0 if self.duration else float("inf")
 
     def update(self, run, dt):
+        self.role.held = self.before + run.step_time
         return run.step_time >= self.duration if self.duration else self.done()
 
     def describe(self):
@@ -286,13 +425,18 @@ class Relay(Role):
         self.duration = number(duration, "duration", 0.0, 3600.0)
 
     def reset(self):
+        super().reset()
         self.samples = self.in_range = 0
+        self.held = 0.0         # s
 
     def path(self):
         return self.position[None, :]
 
     def steps(self, ctx):
-        return [*super().steps(ctx), _HoldUntil(ctx.others_done, self.duration)]
+        return [*super().steps(ctx), _HoldUntil(self, ctx.others_done)]
+
+    def time_left(self):
+        return self.duration - self.held if self.duration else float("inf")
 
     def observe(self, t, position, footprint, seen, linked):
         self.samples += len(linked)
@@ -313,7 +457,7 @@ class _Begin(Step):
         self.script, self.index = script, index
 
     def start(self, run):
-        self.script.current = self.index
+        self.script.current, self.script.left_at = self.index, None
 
 
 class WaitClear(Step):
@@ -419,16 +563,45 @@ class Script(Role):
         return {**defaults, **value}
 
     def reset(self):
+        super().reset()
         self.current = -1       # index of the running step
         for _, item in self.items:
             if isinstance(item, Role):
                 item.reset()
 
+    def leave_off(self, position):
+        if not 0 <= self.current < len(self.items):
+            return
+        kind, item = self.items[self.current]
+        if isinstance(item, Role):
+            item.leave_off(position)
+        elif kind not in ("goto", "circle") and self.left_at is None:   # it has to happen at this spot
+            self.left_at = np.array(position, dtype=float)
+
     def path(self):
-        places = [np.zeros((0, 2))]
-        for kind, item in self.items:
+        return self._places(self.items)
+
+    def path_left(self):
+        rest = self._places(self.items[max(0, self.current):], left=True)
+        return rest if self.left_at is None else np.vstack([self.left_at, rest])
+
+    def time_left(self):
+        total = 0.0
+        for kind, item in self.items[max(0, self.current):]:
             if isinstance(item, Role):
-                places.append(item.path())
+                total += item.time_left() - _length(item.path_left()) / item.speed
+            elif kind == "hover":
+                total += item["duration"]
+            elif kind == "circle":
+                total += 2.0 * np.pi * item["radius"] * max(0.0, item["laps"] - 1.0) / item["speed"]
+        return total + _length(self.path_left()) / self.speed
+
+    @staticmethod
+    def _places(items, left: bool = False) -> np.ndarray:
+        places = [np.zeros((0, 2))]
+        for kind, item in items:
+            if isinstance(item, Role):
+                places.append(item.path_left() if left else item.path())
             elif kind == "goto":
                 places.append(item["position"][None, :2])
             elif kind == "circle":
@@ -439,11 +612,19 @@ class Script(Role):
     def steps(self, ctx):
         out: list[Step] = []
         height, at = ctx.altitude, None         # where the previous step leaves the drone
-        for k, (kind, item) in enumerate(self.items):
+        first = max(0, self.current)            # steps of a circle, flip, turn or hover start over
+        for kind, item in self.items[:first]:
+            if kind == "goto":
+                height = float(item["position"][2])
+        if self.left_at is not None:
+            at = self.left_at
+            out.append(Goto([*ctx.to_local(at), height], speed=self.speed, radius=WAYPOINT_RADIUS,
+                            timeout=ctx.patience + 20.0 + 4.0 * MAX_EXTENT / self.speed))
+        for k, (kind, item) in list(enumerate(self.items))[first:]:
             out.append(_Begin(self, k))
             if isinstance(item, Role):
                 out += item.steps(replace(ctx, altitude=height))
-                at = item.path()[-1]
+                at = None if isinstance(item, Track) else item.path()[-1]   # who knows where a target leads
             elif kind == "goto":
                 target = np.array([*ctx.to_local(item["position"][:2]), item["position"][2]])
                 here = target[:2] if at is None else item["position"][:2] - at
@@ -473,7 +654,7 @@ class Script(Role):
                                  if isinstance(item, Role) and k <= self.current])
 
 
-ROLES: dict[str, type[Role]] = {cls.kind: cls for cls in (Survey, Search, Patrol, Relay, Script)}
+ROLES: dict[str, type[Role]] = {cls.kind: cls for cls in (Survey, Search, Track, Patrol, Relay, Script)}
 
 
 def make_role(data) -> Role | None:

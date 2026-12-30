@@ -35,6 +35,7 @@ from dronesim.viz.transforms import to_ursina
 TRAIL_POINTS = 1600      # shared by all drones, so big fleets get shorter trails
 TRAIL_INTERVAL = 0.25    # s of sim time; coarser than the single-drone trail, as there are more to rebuild
 PANEL_ROWS = 8           # drones listed at once
+PANEL_CHARS = 58         # of a line, what fits on the screen
 SEEK_STEP = 10.0         # s of flight per arrow key press during playback
 COMPUTE_SLICE = 0.1      # s of computing per drawn frame, so the window keeps responding
 GROUND_LINE_HEIGHT = 0.04  # m, keeps painted lines from flickering through the ground
@@ -49,6 +50,7 @@ def _flight_area(fleet: FleetConfig) -> tuple[np.ndarray, float]:
     layout = fleet_layout(fleet)
     places = [fleet.pads, layout.assembly + layout.offsets, layout.deploy + layout.offsets]
     places += [d.role.path() for d in fleet.drones if d.role is not None]
+    places += [np.array(m.path) for m in fleet.markers]
     points = np.vstack(places)
     center = (points.min(axis=0) + points.max(axis=0)) / 2
     return center, float(np.linalg.norm(points - center, axis=1).max())
@@ -109,11 +111,19 @@ class FleetViewer(Entity):
             else:
                 spot = Entity(model=disc_mesh(1.0), color=self.colors[i], double_sided=True)
                 set_local_transform(spot, translation=(*outline[0], 0.01))
-        for name, (x, y) in self.coordinator.fleet.markers:
+        self.markers = []
+        for m in self.coordinator.fleet.markers:
             box = Entity(model="cube", color=color.red)
+            self.markers.append((m, box, Text(parent=scene, text=m.name, billboard=True, scale=25, origin=(0, -0.5))))
+            if m.speed:
+                LineEntity(color.red, thickness=1).set_points([(*p, GROUND_LINE_HEIGHT) for p in m.path])
+        self._place_markers()
+
+    def _place_markers(self) -> None:
+        for m, box, label in self.markers:
+            x, y = m.at(self.sim.time)
             set_local_transform(box, translation=(x, y, 0.5), scale=(0.8, 0.8, 1.0))
-            Text(parent=scene, text=name, billboard=True, scale=25, origin=(0, -0.5),
-                 position=to_ursina((x, y, 1.5)))
+            label.position = to_ursina((x, y, 1.5))
 
     def reset(self) -> None:
         self.sim.reset()
@@ -169,6 +179,7 @@ class FleetViewer(Entity):
             if new_trail_point:
                 self.trail_points[i].append(s.position.copy())
                 self.trails[i].set_points(list(self.trail_points[i]))
+        self._place_markers()
         self._move_camera(dt)
         self._sync_labels()
 
@@ -177,6 +188,8 @@ class FleetViewer(Entity):
         self.hud.mode_name = f"FLEET {fleet.name}, showing {fleet.drones[self.selected].name}"
         self.hud.extra_lines = [f"step    {self.coordinator.step_text(self.selected)}"]
         self.hud.sync("whole fleet" if self.whole_fleet else self.camera_rig.mode)
+        if self.hud.sim.world.drone.body.crashed:
+            self.hud.status.text = "LOST"       # the others fly on, so no advice to restart
         text = self._panel_text()
         if text != self.panel.text:  # rebuilding Ursina text is costly; only on change
             self.panel.text = text
@@ -224,7 +237,7 @@ class FleetViewer(Entity):
         for i in range(first, min(n, first + PANEL_ROWS)):
             phase = f"LOST: {lost[i]}" if i in lost else phases[i]
             name = c.fleet.drones[i].name
-            lines.append(f"{'>' if i == self.selected else ' '} {name:8s} {phase:10s} {c.report(i)[:40]}")
+            lines.append(f"{'>' if i == self.selected else ' '} {name:8s} {phase:10s} {c.report(i)}"[:PANEL_CHARS])
         return "\n".join(lines)
 
 

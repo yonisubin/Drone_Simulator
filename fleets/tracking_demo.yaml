@@ -1,0 +1,11 @@
+# A hiker walks back and forth along a path. T1 finds and follows them, fails, and T2 takes over the tracking.
+name: tracking_demo
+environment: {wind: [2, 0, 0], gusts: 0.5}
+formation: {type: none, altitude: 10, speed: 3}
+min_distance: 3
+radio_range: 100
+markers: {hiker: {path: [[25, 35], [-20, 45], [-25, 20]], speed: 1.2}}
+failures: {T1: 40}
+drones:
+  - {name: T1, pad: [0, 0], role: {track: {target: hiker, center: [0, 35], radius: 16, duration: 60}}}
+  - {name: T2, pad: [5, 0], role: {patrol: {perimeter: [[-20, 10], [20, 10], [20, 30]]}}}

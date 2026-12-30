@@ -22,16 +22,20 @@ from dronesim.fleet.roles import (
     Role,
     RoleContext,
     Script,
+    Track,
     make_role,
     number,
     point,
+    points,
 )
+from dronesim.physics.payload import Marker
 
 SMALL_FLEET = 8          # up to this many drones are drawn in full detail and get a CSV each
 MIN_SPACING = 2.0        # m, between formation slots and between pads
 MIN_LAYER_SPACING = 1.5  # m, between the altitude layers used while the formation is split
 NO_FORMATION = "none"     # formation type: every drone flies on its own from take-off to landing
 DEFAULT_MIN_DISTANCE = 2.0  # m, when drones have to avoid each other and the file doesn't say
+MAX_MARKER_SPEED = 3.0   # m/s; a drone needs some speed left to catch up
 PATIENCE = 60.0          # s added to the timeouts of drones that may have to give way
 
 
@@ -72,7 +76,9 @@ class FleetConfig:
     drones: tuple[DroneSpec, ...]
     deploy_at: tuple[float, float] | None = None   # None = deploy over the pads
     environment: dict[str, Any] = field(default_factory=dict)
-    markers: tuple[tuple[str, tuple[float, float]], ...] = ()
+    markers: tuple[Marker, ...] = ()
+    failures: dict[str, float] = field(default_factory=dict)  # drone name -> s at which its motors fail; also
+    #                                     random: how many more fail at random times, seed: which ones and when
     min_distance: float | None = None   # m the drones keep by avoiding each other while they work;
     #                                     None = rely on the altitude layers (not possible without a
     #                                     formation or with scripts: then it becomes the default)
@@ -125,11 +131,61 @@ class FleetConfig:
             number(hz, "loop rate", 100, 2000)
         if self.physics_hz % self.firmware_hz:
             raise FleetConfigError("firmware_hz must evenly divide physics_hz")
+        self._check_failures(names)
+        known = {m.name for m in self.markers}
+        for d in self.drones:
+            tasks = [item for _, item in d.role.items] if isinstance(d.role, Script) else [d.role]
+            for target in [task.target for task in tasks if isinstance(task, Track)]:
+                if not known or target not in (None, *known):
+                    raise FleetConfigError(f"{d.name} has nothing to track: no marker "
+                                           + (f"called {target}" if known and target else "is defined"))
         # A relay without a duration waits for the working drones, so there must be some.
         working = [d for d in self.drones if d.role is not None and not isinstance(d.role, Relay)]
         endless = [d.name for d in self.drones if isinstance(d.role, Relay) and not d.role.duration]
         if endless and not working:
             raise FleetConfigError(f"relay {endless[0]} needs a duration: no other drone has a task to wait for")
+
+    def _check_failures(self, names: list[str]) -> None:
+        for name, value in self.failures.items():
+            if name in ("random", "seed"):
+                if name in names:
+                    raise FleetConfigError(f"failures: rename drone {name}, that word has a meaning here")
+                if number(value, f"failures {name}", 0, 1e9) % 1:
+                    raise FleetConfigError(f"failures {name} must be a whole number")
+            elif name not in names:
+                raise FleetConfigError(f"failures: there is no drone {name}")
+            else:
+                number(value, f"failure time of {name}", 0.0)
+        spare = len(self._can_fail)
+        if self.failures.get("random", 0) > spare:
+            raise FleetConfigError(f"failures: only {spare} drones are left to fail at random")
+
+    @property
+    def _can_fail(self) -> list[int]:
+        """Drones that fly and have no failure planned by name."""
+        return [i for i, d in enumerate(self.drones)
+                if d.name not in self.failures and (self.has_formation or d.role is not None)]
+
+    @property
+    def failure_times(self) -> dict[int, float]:
+        """Drone index -> s at which its motors fail. The same every time for the same fleet."""
+        times = {i: float(self.failures[d.name]) for i, d in enumerate(self.drones) if d.name in self.failures}
+        rng = np.random.default_rng(int(self.failures.get("seed", 0)))
+        chosen = rng.permutation(self._can_fail)[:int(self.failures.get("random", 0))]
+        return times | {int(i): float(rng.uniform(*self._working_time(i))) for i in chosen}
+
+    def _working_time(self, i: int) -> tuple[float, float]:
+        """Roughly when drone i begins and ends its task, s. Waiting and relaying last as long as the longest task."""
+        climb_rate, f, role = 2.0, self.formation, self.drones[i].role
+        begin, start = 2.0 + float(self.layers[i]) / climb_rate, self.pads[i]
+        if self.has_formation and self.deploy_at is not None:
+            start = np.array(self.deploy_at)
+            begin += float(np.linalg.norm(start - self.pads.mean(axis=0))) / f.speed
+        paths = [d.role.path() for d in self.drones if d.role is not None]
+        if role is not None and not isinstance(role, Relay):
+            paths = [role.path()]
+        lengths = [np.linalg.norm(np.diff(np.vstack([start, p]), axis=0), axis=1).sum() for p in paths]
+        return begin, begin + float(max(lengths, default=0.0)) / f.speed
 
     @property
     def pads(self) -> np.ndarray:
@@ -152,7 +208,8 @@ class FleetConfig:
         # The highest drone climbs to its layer three times and comes down three times.
         if self.time_limit is not None:
             return self.time_limit
-        return 600.0 + 3.0 * float(self.layers[-1]) + max(self._task_time(d.role) for d in self.drones)
+        longest = max(self._task_time(d.role) for d in self.drones)     # a lost drone's task may be flown again
+        return 600.0 + 3.0 * float(self.layers[-1]) + (1 + len(self.failure_times)) * longest
 
     def _task_time(self, role: Role | None) -> float:
         """s after which every step of the task would have timed out."""
@@ -184,6 +241,20 @@ def _drone(data, index: int) -> DroneSpec:
         raise FleetConfigError(f"{what}: {e}") from None
 
 
+def _marker(name: str, value) -> Marker:
+    """[x, y], or {path: [[x, y], ...], speed: m/s} for one that walks."""
+    what = f"marker {name}"
+    if not isinstance(value, dict):
+        return Marker(name, (tuple(point(value, what).tolist()),))
+    if set(value) - {"path", "speed"} or "path" not in value:
+        raise FleetConfigError(f"{what} must be [x, y] or {{path: [[x, y], ...], speed: m/s}}")
+    path = points(value["path"], f"{what} path", 2)
+    if (np.linalg.norm(np.diff(path, axis=0), axis=1) < 0.1).any():
+        raise FleetConfigError(f"{what} path: two points in a row are the same")
+    speed = number(value.get("speed", 1.0), f"{what} speed", 0.1, MAX_MARKER_SPEED)
+    return Marker(name, tuple(map(tuple, path.tolist())), speed)
+
+
 def fleet_from_dict(data: dict, default_name: str = "fleet") -> FleetConfig:
     d = _known(data, FleetConfig, "fleet file")
     if not isinstance(d.get("drones"), list):
@@ -200,7 +271,11 @@ def fleet_from_dict(data: dict, default_name: str = "fleet") -> FleetConfig:
     markers = d.get("markers") or {}
     if not isinstance(markers, dict):
         raise FleetConfigError("markers must be 'name: [x, y]' pairs")
-    d["markers"] = tuple((str(k), tuple(point(v, f"marker {k}").tolist())) for k, v in markers.items())
+    d["markers"] = tuple(_marker(str(k), v) for k, v in markers.items())
+    failures = d.get("failures") or {}
+    if not isinstance(failures, dict):
+        raise FleetConfigError("failures must be 'drone name: seconds' pairs")
+    d["failures"] = {str(k): v for k, v in failures.items()}
     return FleetConfig(**d)
 
 
@@ -213,7 +288,10 @@ def fleet_to_dict(fleet: FleetConfig) -> dict:
     if fleet.deploy_at is not None:
         out["deploy_at"] = list(fleet.deploy_at)
     if fleet.markers:
-        out["markers"] = {name: list(p) for name, p in fleet.markers}
+        out["markers"] = {m.name: {"path": [list(p) for p in m.path], "speed": m.speed} if m.speed else list(m.path[0])
+                          for m in fleet.markers}
+    if fleet.failures:
+        out["failures"] = dict(fleet.failures)
     for key in ("min_distance", "radio_range", "camera_fov", "time_limit", "physics_hz", "firmware_hz"):
         if getattr(fleet, key) is not None:
             out[key] = getattr(fleet, key)

@@ -20,7 +20,7 @@ from dronesim.fleet.coordinator import SpeedProfile, build_fleet
 from dronesim.fleet.formations import FORMATIONS, assign_slots, slot_offsets
 from dronesim.fleet.roles import ROLES, make_role
 from dronesim.headless import fly_fleet_headless
-from dronesim.physics.payload import footprint_radius, visible_markers
+from dronesim.physics.payload import Marker, footprint_radius, visible_markers
 
 FLEETS = sorted((Path(__file__).parents[1] / "fleets").glob("*.yaml"))
 
@@ -154,7 +154,7 @@ def test_survey_with_lanes_too_wide_for_the_camera_misses_ground():
 
 def test_search_pattern_finds_markers_only_inside_its_square():
     role = make_role({"search": {"center": [0, 0], "radius": 16, "lane": 8}})
-    fly_path(role, markers=[("near", (12.0, -9.0)), ("far", (60.0, 0.0))])
+    fly_path(role, markers=[Marker("near", ((12.0, -9.0),)), Marker("far", ((60.0, 0.0),))])
     assert set(role.found) == {"near"}
 
 

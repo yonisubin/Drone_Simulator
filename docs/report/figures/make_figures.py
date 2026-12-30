@@ -637,8 +637,9 @@ def fig_fleet():
         a.plot(tracks[:, i, 0], tracks[:, i, 1], color=C[i], lw=1.2, label=label)
         b.plot(t, tracks[:, i, 2], color=C[i], lw=1.3, label=label)
     a.plot(*coordinator.pads.T, "s", color=INK, ms=4, label="pads")
-    for name, (x, y) in fleet.markers:
-        a.plot(x, y, "*", color=INK, ms=10, mec="white", mew=0.7, label=f"marker ({name})")
+    for m in fleet.markers:
+        x, y = m.path[0]
+        a.plot(x, y, "*", color=INK, ms=10, mec="white", mew=0.7, label=f"marker ({m.name})")
     a.set_aspect("equal")
     a.set_xlabel("east (m)")
     a.set_ylabel("north (m)")
@@ -742,6 +743,75 @@ def fig_crossing():
     RESULTS["crossing_extra_time"] = (landed.sum() / solo_time - 1) * 100
     RESULTS["crossing_extra_distance"] = (flown.sum() / solo_flown - 1) * 100
     RESULTS["crossing_worst_delay"] = float(max(landed[i] - alone[i][2][0] for i in range(n)))
+
+
+def fig_takeover():
+    """Who flies whose task in takeover_demo, and the ground tracks of tracking_demo."""
+    from dronesim.fleet.config import load_fleet
+    from dronesim.fleet.coordinator import build_fleet
+
+    def fly(name):
+        fleet = load_fleet(ROOT / "fleets" / f"{name}.yaml")
+        sim, coordinator = build_fleet(fleet, CFG)
+        t, tracks, doing, before = [], [], [], {}
+        while not coordinator.finished and sim.time < fleet.max_time:
+            sim.run_for(0.1)
+            t.append(sim.time)
+            tracks.append(sim.positions)
+            doing.append([None if i in coordinator.lost else owner for i, owner in enumerate(coordinator.doing)])
+            for owner in coordinator.handovers:     # as it was when its drone was lost
+                role = fleet.drones[owner].role
+                before.setdefault(owner, (getattr(role, "coverage", 0.0), getattr(role, "followed", 0.0)))
+        return fleet, sim, coordinator, np.array(t), np.array(tracks), doing, before
+
+    fleet, sim, coordinator, t, _, doing, before = fly("takeover_demo")
+    fig, (a, b) = plt.subplots(2, 1, figsize=(WIDTH, 6.6), height_ratios=(1, 1.5))
+    colors = [*C, MUTED]
+    for i, d in enumerate(fleet.drones):
+        row = [step[i] for step in doing]
+        cuts = [0, *(k for k in range(1, len(row)) if row[k] != row[k - 1]), len(row)]
+        for start, end in zip(cuts, cuts[1:]):
+            if (owner := row[start]) is None:
+                continue
+            a.barh(i, t[end - 1] - t[start], left=t[start], height=0.6, color=colors[owner], alpha=0.8)
+            kind = fleet.drones[owner].role.kind
+            if t[end - 1] - t[start] > 12:
+                a.text((t[start] + t[end - 1]) / 2, i, kind if owner == i else f"{kind} for {fleet.drones[owner].name}",
+                       ha="center", va="center", fontsize=7.5, color=INK)
+        if i in coordinator.lost:
+            a.plot(fleet.failure_times[i], i, "x", color=INK, ms=8, mew=2)
+    a.set_yticks(range(len(fleet.drones)), [d.name for d in fleet.drones])
+    a.invert_yaxis()
+    a.set_xlim(0, t[-1])
+    a.set_xlabel("time (s)")
+    a.set_title("Two motor failures (crosses): which task each drone flies", loc="left")
+    survey = fleet.drones[0].role
+    RESULTS["takeover_outcome"] = "finished" if coordinator.finished else "unfinished"
+    RESULTS["takeover_time"] = sim.time
+    RESULTS["takeover_closest"] = sim.min_separation
+    RESULTS["takeover_coverage_before"], RESULTS["takeover_coverage_after"] = before[0][0] * 100, survey.coverage * 100
+    RESULTS["takeover_tasks_finished"] = sum(h.ended is not None for h in coordinator.handovers.values())
+    RESULTS["takeover_tasks_dropped"] = len(coordinator.handovers)
+
+    fleet, sim, coordinator, t, tracks, _, before = fly("tracking_demo")
+    hiker, track = fleet.markers[0], fleet.drones[0].role
+    b.plot(*np.array(hiker.path).T, color=INK, lw=4, alpha=0.15, label="hiker's path")
+    fail = int(np.searchsorted(t, fleet.failure_times[0]))
+    for i, d in enumerate(fleet.drones):
+        b.plot(tracks[:, i, 0], tracks[:, i, 1], color=C[i], lw=1.2, label=f"{d.name}")
+    b.plot(*tracks[fail, 0, :2], "x", color=INK, ms=8, mew=2, label="T1 fails")
+    b.plot(*coordinator.pads.T, "s", color=INK, ms=4, label="pads")
+    b.set_aspect("equal")
+    b.set_xlabel("east (m)")
+    b.set_ylabel("north (m)")
+    b.set_title("Following a walking hiker (true positions)", loc="left")
+    b.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    fig.tight_layout()
+    save(fig, "takeover")
+    RESULTS["tracking_before"], RESULTS["tracking_total"] = before[0][1], track.followed
+    RESULTS["tracking_time"] = sim.time
+    RESULTS["tracking_distance"] = float(np.mean(track._distances))
+    RESULTS["tracking_closest"] = sim.min_separation
 
 
 CROWD_DISTANCE = 3.0  # m, minimum distance in the random crowds
@@ -861,7 +931,7 @@ def main():
         RESULTS.update(json.loads(results_path.read_text()))
     figures = (fig_motor, fig_atmosphere, fig_ground_effect, fig_gusts, fig_free_fall, fig_integrators,
                fig_raw_instability, fig_roll_step, fig_bias, fig_hover, fig_wind_step, fig_circle,
-               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_crossing, fig_crowds, fig_open_loop,
+               fig_mission, fig_fault, fig_battery, fig_formations, fig_fleet, fig_crossing, fig_takeover, fig_crowds, fig_open_loop,
                fig_fleet_cost)
     wanted = set(sys.argv[1:])  # optional: names like "circle battery" to regenerate only those
     print("generating figures...")
@@ -908,6 +978,10 @@ FORMATS = {
     "crowd_packed_closest": "{:.2f}",
     "crowd_tight_extra_min": "{:.0f}", "crowd_tight_extra_max": "{:.0f}", "crowd_complete": "{:.0f}",
     "crowd_count": "{:.0f}",
+    "takeover_time": "{:.0f}", "takeover_closest": "{:.2f}", "takeover_coverage_before": "{:.0f}",
+    "takeover_coverage_after": "{:.0f}", "takeover_tasks_finished": "{:.0f}", "takeover_tasks_dropped": "{:.0f}",
+    "tracking_before": "{:.0f}", "tracking_total": "{:.0f}", "tracking_time": "{:.0f}",
+    "tracking_distance": "{:.1f}", "tracking_closest": "{:.2f}",
     "cost_fifty_positions": "{:.1f}", "open_loop_drift": "{:.1f}",
     "speed_fifty_drones": "{:.2f}", "fifty_drones_wait": "{:.0f}",
 }

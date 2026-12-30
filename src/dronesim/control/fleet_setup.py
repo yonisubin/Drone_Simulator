@@ -184,6 +184,7 @@ class SetupForm:
             self._text("formation.layer_spacing", "layer gap, m", "fleet", f, "layer_spacing"),
             self._text("deploy_at", "deploy x, y", "fleet", d, "deploy_at", "list", optional=True),
             self._text("markers", "markers", "fleet", d, "markers", "dict", optional=True),
+            self._text("failures", "failures", "fleet", d, "failures", "dict", optional=True),
             self._text("wind", "wind e, n, up", "fleet", env, "wind", "list", optional=True),
             self._text("gusts", "gusts, m/s", "fleet", env, "gusts", optional=True),
         ]

@@ -152,7 +152,8 @@ class PositionRun:
     def __init__(self, motor_log: MotorLog, rate_hz: float = LOG_RATE) -> None:
         self.motor_log, self.period = motor_log, 1.0 / rate_hz
         sources = [_RecordedPower(motor_log.commands[:, i]) for i in range(len(motor_log.fleet.drones))]
-        self.sim = FleetSimulation(motor_log.cfg, sources, motor_log.fleet.pads, with_sensors=False)
+        self.sim = FleetSimulation(motor_log.cfg, sources, motor_log.fleet.pads, with_sensors=False,
+                                   failures=motor_log.fleet.failure_times)
         self.wall_time = 0.0
         self._t: list[float] = []
         self._states: list[np.ndarray] = []

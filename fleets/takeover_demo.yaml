@@ -1,0 +1,14 @@
+# Two of five drones fail in flight and the rest take over their tasks.
+# A1's half-finished survey goes to the spare on its pad; when the relay A4 falls, whoever is free replaces it.
+name: takeover_demo
+environment: {wind: [2, 0, 0], gusts: 0.5}
+formation: {type: none, altitude: 10, speed: 3}     # tasks are only taken over without a formation
+min_distance: 3
+radio_range: 100
+failures: {A1: 28, A4: 45}         # seconds; or e.g. {random: 2, seed: 7}
+drones:
+  - {name: A1, pad: [0, 0], role: {survey: {area: [[-30, 20], [-5, 45]], lane: 8}}}
+  - {name: A2, pad: [5, 0], role: {survey: {area: [[5, 20], [30, 45]], lane: 8}}}
+  - {name: A3, pad: [10, 0], role: {patrol: {perimeter: [[-35, 15], [35, 15], [35, 50], [-35, 50]], laps: 1}}}
+  - {name: A4, pad: [15, 0], role: {relay: {position: [0, 15]}}}
+  - {name: A5, pad: [20, 0]}       # no role: a spare

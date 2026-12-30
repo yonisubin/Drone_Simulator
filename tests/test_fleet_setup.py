@@ -7,6 +7,7 @@ from dronesim.control.fleet_setup import SetupForm, from_text, to_text
 from dronesim.fleet.config import fleet_from_dict, load_fleet, save_fleet
 from dronesim.fleet.coordinator import fleet_layout
 from dronesim.fleet.roles import ROLES
+from dronesim.physics.payload import Marker
 
 
 @pytest.fixture
@@ -109,7 +110,7 @@ def test_save_then_load(form, tmp_path):
     type_into(form, "markers", "tent: [5, 6]")
     form.click("save")
     path = tmp_path / "night_watch.yaml"
-    assert load_fleet(path).markers == (("tent", (5.0, 6.0)),)
+    assert load_fleet(path).markers == (Marker("tent", ((5.0, 6.0),)),)
     type_into(form, "name", "other")
     form.click("load")
     assert form.fleet.name == "night_watch" and "loaded" in form.message
