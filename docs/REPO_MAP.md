@@ -3,7 +3,7 @@
 ## modules
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph n41["programs"]
     n0["main.py"]
     n1["motors_to_positions.py"]
@@ -352,7 +352,7 @@ flowchart LR
 ## physics
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph n154["battery.py"]
     n140["Battery"]
   end
@@ -575,7 +575,7 @@ flowchart LR
 ## fleet: files and roles
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph n234["config.py"]
     n217["FormationConfig"]
     n218["DroneSpec"]

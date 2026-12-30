@@ -158,14 +158,51 @@ Tab, up/down; left/right; Enter (setup screen) & move between fields; change a c
 \end{tabularx}
 \end{table}
 
+\chapter{Code Map}\label{app:map}
+
+The diagrams in this appendix show how the code is connected. \cref{fig:map-modules} is the whole project; the others show
+one part each. A box is a class, a rounded box a function, and the frame around them the file they are in. A thick
+arrow means ``creates'', a thin one ``calls'', and a dotted one ``is a kind of''. The larger diagrams are on A3 pages.
+
+Some connections are left out to keep the diagrams readable: everything that leads to \code{config.py}, \code{math3d.py} and
+\code{hal.py}, which nearly all modules use; private functions, input checks and exceptions; code that only reads another
+object's data; and imports that follow from other arrows. The diagrams are generated from the code (\cref{app:reproduce}).
+
+\bigfigure{297mm}{420mm}{map_modules}{The modules by folder. An arrow means that a module imports another.\label{fig:map-modules}}
+\bigfigure{297mm}{420mm}{map_programs}{The programs and what they use.\label{fig:map-programs}}
+\bigfigure{420mm}{297mm}{map_simulation_loop}{The simulation loop, recording and replay.\label{fig:map-simulation-loop}}
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{map_physics}
+\caption{The physics.}\label{fig:map-physics}
+\end{figure}
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{map_firmware}
+\caption{The firmware.}\label{fig:map-firmware}
+\end{figure}
+\bigfigure{420mm}{297mm}{map_control}{Keyboard, missions, tuning and the setup form.\label{fig:map-control}}
+\bigfigure{420mm}{297mm}{map_fleet_files_and_roles}{Fleet files and roles.\label{fig:map-fleet-files-and-roles}}
+\bigfigure{297mm}{420mm}{map_fleet_coordinator}{The coordinator, avoidance and formations.\label{fig:map-fleet-coordinator}}
+\bigfigure{420mm}{297mm}{map_fleet_simulation_and_logs}{Fleet simulation and logs.\label{fig:map-fleet-simulation-and-logs}}
+\bigfigure{420mm}{297mm}{map_viz_one_drone}{The viewer for one drone.\label{fig:map-viz-one-drone}}
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{map_viz_terrain}
+\caption{The landscape.}\label{fig:map-viz-terrain}
+\end{figure}
+\bigfigure{297mm}{420mm}{map_viz_fleets}{The viewer for fleets.\label{fig:map-viz-fleets}}
+
 \chapter{Reproducing This Report}\label{app:reproduce}
 
-Every figure and every measured number in this report is produced by one script, which runs the
-simulator with fixed random seeds:
+Every plot and every measured number in this report is produced by \code{make\_figures.py}, which runs the
+simulator with fixed random seeds. The code map (\cref{app:map}) has a script of its own:
 \begin{lstlisting}[language=bash]
 .venv/Scripts/python docs/report/figures/make_figures.py      # all figures + results.tex
+.venv/Scripts/python docs/repo_map/build.py                    # the code map ...
+.venv/Scripts/python docs/repo_map/build.py figures            # ... and its figures
 cd docs/report && latexmk -pdf main.tex                       # this document
 .venv/Scripts/python -m pytest                                # the 447 tests
 \end{lstlisting}
-The script writes each figure as a PDF and the numbers quoted in the text as LaTeX macros in
+The first script writes each figure as a PDF and the numbers quoted in the text as LaTeX macros in
 \code{figures/results.tex}, so the prose cannot drift from the simulator's actual behaviour.

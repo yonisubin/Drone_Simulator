@@ -1,6 +1,7 @@
 """Builds docs/REPO_MAP.md: Mermaid diagrams of the modules, classes and functions and who uses whom.
 
     python docs/repo_map/build.py                       (needs `pip install jedi`; about 1 minute)
+    python docs/repo_map/build.py figures               the same diagrams as PDFs for the report (needs Node.js)
     python docs/repo_map/build.py trace main.py ...     run a program and add the calls it makes to traced.json
 
 Links come from two places: jedi reads the code, and traced.json holds calls that were seen while the
@@ -15,9 +16,12 @@ import ast
 import json
 import re
 import runpy
+import shutil
+import subprocess
 import sys
+import tempfile
 from collections import defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -175,6 +179,8 @@ PARTS = {        # title -> its modules
     "viz: fleets": [f"src/dronesim/viz/{n}.py" for n in ("fleet_app", "setup_screen")],
 }
 
+TOP_DOWN = {"modules", "physics", "fleet: files and roles"}     # the others are clearer from left to right
+
 
 def shown(key: str) -> bool:
     """Not helpers: private functions, functions that check input, exceptions."""
@@ -213,7 +219,7 @@ def draw(links: list) -> str:
     node = lambda key: f'{ident(key)}["{key.split(":")[1]}"]' if key.split(":")[1] in CLASSES else f'{ident(key)}(["{key.split(":")[1]}"])'
 
     def diagram(title: str, groups: dict, edges: list) -> list[str]:
-        out = ["", f"## {title}", "", "```mermaid", "flowchart LR"]
+        out = ["", f"## {title}", "", "```mermaid", f"flowchart {'TB' if title in TOP_DOWN else 'LR'}"]
         for name, members in groups.items():
             out += [f'  subgraph {ident(title + name)}["{name}"]', *(f"    {m}" for m in members), "  end"]
         return out + [f"  {ident(a)} {arrow} {ident(b)}" for a, b, arrow in edges] + ["```"]
@@ -249,8 +255,27 @@ def draw(links: list) -> str:
     return "\n".join(text) + "\n"
 
 
+def figures(options: list[str]) -> None:
+    """docs/report/figures/map_<title>.pdf for every diagram in REPO_MAP.md. options go to mermaid-cli."""
+    blocks = re.findall(r"## (.*?)\n\n```mermaid\n(.*?)```", (HERE.parent / "REPO_MAP.md").read_text(encoding="utf-8"), re.S)
+    tight = {"flowchart": {"nodeSpacing": 14, "rankSpacing": 26, "padding": 6, "subGraphTitleMargin": {"top": 2, "bottom": 4}}}
+
+    def one(title: str, code: str) -> None:
+        name = "map_" + re.sub(r"\W+", "_", title)
+        (folder / f"{name}.mmd").write_text(code, encoding="utf-8")
+        subprocess.run([shutil.which("npx"), "-y", "@mermaid-js/mermaid-cli@12", "-i", folder / f"{name}.mmd",
+                        "-c", folder / "config.json", "-o", HERE.parent / "report" / "figures" / f"{name}.pdf", *options], check=True)
+
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
+        folder = Path(folder)
+        (folder / "config.json").write_text(json.dumps(tight))
+        list(pool.map(one, *zip(*blocks)))
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["trace"]:
         trace(sys.argv[2:])
+    elif sys.argv[1:2] == ["figures"]:
+        figures(sys.argv[2:])
     else:
         build()

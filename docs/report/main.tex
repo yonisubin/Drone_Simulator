@@ -37,6 +37,18 @@
 \graphicspath{{figures/}}
 \input{figures/results.tex}
 
+% One figure on a page of its own of any size: \bigfigure{width}{height}{file}{caption}
+\newcommand{\bigfigure}[4]{\clearpage
+  \begingroup
+  \paperwidth=#1 \paperheight=#2 \pdfpagewidth=#1 \pdfpageheight=#2
+  \thispagestyle{empty}
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=north] at ([yshift=-1cm]current page.north) {\begin{minipage}{\dimexpr#1-4cm\relax}\captionof{figure}{#4}\end{minipage}};
+    \node at ([yshift=-3mm]current page.center) {\includegraphics[width=\dimexpr#1-2.6cm\relax,height=\dimexpr#2-5cm\relax,keepaspectratio]{#3}};
+    \node[anchor=south] at ([yshift=1cm]current page.south) {\small\thepage};
+  \end{tikzpicture}\clearpage
+  \endgroup}
+
 % ---- Notation and helpers ---------------------------------------------------------------------
 \newcommand{\vect}[1]{\bm{#1}}
 \newcommand{\unit}[1]{\ensuremath{\,\mathrm{#1}}}
