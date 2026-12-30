@@ -4,8 +4,7 @@ It is computed from a motor log (`motor_log.py`). A position log (.npz) holds th
 at 25 Hz plus the fleet description and what each drone was doing, so it can be watched at any speed
 without computing physics again.
 
-`FleetReplay` and `ReplayCoordinator` take the places of `FleetSimulation` and `Coordinator` in the
-fleet viewer.
+The browser plays it (`web/static/playback.js`); `states_at` is the same interpolation for Python.
 """
 
 from __future__ import annotations
@@ -13,21 +12,16 @@ from __future__ import annotations
 import json
 import re
 import zipfile
-from bisect import bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-from dronesim.config import DroneConfig, with_environment
 from dronesim.fleet.config import FleetConfig, fleet_from_dict, fleet_to_dict
 from dronesim.fleet.simulation import FleetSimulation
-from dronesim.physics.rigid_body import RigidBodyState
-from dronesim.physics.world import PhysicsWorld
 
 LOG_VERSION = 2
 LOG_RATE = 25.0         # Hz of sim time; playback interpolates in between
-MAX_PLAYBACK_FRAME = 0.5  # s of wall time; a longer hiccup must not skip part of the flight
 
 # Columns of `FlightLog.states`.
 POSITION, VELOCITY, QUAT = slice(0, 3), slice(3, 6), slice(6, 10)
@@ -116,16 +110,6 @@ def sample_states(sim: FleetSimulation) -> np.ndarray:
     return np.array(rows, dtype=np.float32)
 
 
-def targets_at(log: FlightLog, t: float) -> np.ndarray:
-    """Every marker at any moment of the flight, interpolated: (markers, 3), x, y and hidden (0 or 1)."""
-    i = int(np.clip(np.searchsorted(log.t, t, side="right") - 1, 0, max(len(log.t) - 2, 0)))
-    a = log.targets[i].astype(float)
-    if len(log.t) > 1:
-        a += (t - log.t[i]) / (log.t[i + 1] - log.t[i]) * (log.targets[i + 1] - a)
-    a[:, 2] = a[:, 2] > 0.5
-    return a
-
-
 def states_at(log: FlightLog, t: float) -> np.ndarray:
     """Every drone's state at any moment of the flight, interpolated: (drones, STATE_COLUMNS)."""
     times, states = log.t, log.states
@@ -137,83 +121,3 @@ def states_at(log: FlightLog, t: float) -> np.ndarray:
         a += (t - times[i]) / (times[i + 1] - times[i]) * (b - a)
         a[:, QUAT] /= np.linalg.norm(a[:, QUAT], axis=1, keepdims=True)
     return a
-
-
-class _ReplayDrone:
-    """One drone's world, filled from the log. Has what the HUD reads from a `Simulation`."""
-
-    def __init__(self, cfg: DroneConfig) -> None:
-        self.world = PhysicsWorld(cfg, RigidBodyState())
-        self.motor_command = np.zeros(4)
-
-    @property
-    def time(self) -> float:
-        return self.world.time
-
-    def show(self, t: float, row: np.ndarray) -> None:
-        world, body = self.world, self.world.drone.body
-        world.time = t
-        body.state = RigidBodyState(position=row[POSITION], velocity=row[VELOCITY], quat=row[QUAT])
-        body.crashed, body.on_ground = row[CRASHED] > 0.5, row[ON_GROUND] > 0.5
-        world.drone.motors.omega = row[OMEGA]
-        self.motor_command = row[COMMAND]
-        world._sample_environment()
-        world.wind = row[WIND]
-
-
-class FleetReplay:
-    """What the viewer flies: moves through a position log instead of computing."""
-
-    def __init__(self, cfg: DroneConfig, log: FlightLog) -> None:
-        self.cfg = with_environment(cfg, altitude=log.ground_altitude)
-        self.log = log
-        self.start, self.duration = float(log.t[0]), float(log.t[-1])
-        self.time_scale, self.paused = 1.0, False
-        self.sims = [_ReplayDrone(self.cfg) for _ in log.fleet.drones]
-        self.reset()
-
-    def reset(self) -> None:
-        self.seek(self.start)
-
-    def advance(self, real_dt: float) -> None:
-        if not self.paused:
-            self.seek(self.time + min(real_dt, MAX_PLAYBACK_FRAME) * self.time_scale)
-
-    def seek(self, t: float) -> None:
-        """Jump to any moment of the flight."""
-        self.time = float(np.clip(t, self.start, self.duration))
-        a = states_at(self.log, self.time)
-        self.positions = a[:, POSITION]
-        self.targets = targets_at(self.log, self.time)
-        for drone, row in zip(self.sims, a):
-            drone.show(self.time, row)
-
-
-class ReplayCoordinator:
-    """Tells the viewer what each drone was doing at this moment."""
-
-    def __init__(self, replay: FleetReplay) -> None:
-        self.replay = replay
-        self.fleet, self.pads = replay.log.fleet, replay.log.fleet.pads
-        self._times = [[change[0] for change in changes] for changes in replay.log.texts]
-
-    def _text(self, i: int) -> list:
-        return self.replay.log.texts[i][max(0, bisect_right(self._times[i], self.replay.time) - 1)]
-
-    @property
-    def finished(self) -> bool:
-        return self.replay.time >= self.replay.duration
-
-    @property
-    def lost(self) -> dict[int, str]:
-        return {i: reason for i, (t, reason) in self.replay.log.lost.items() if t <= self.replay.time}
-
-    @property
-    def phases(self) -> list[str]:
-        return [self._text(i)[1] for i in range(len(self.fleet.drones))]
-
-    def step_text(self, i: int) -> str:
-        return self._text(i)[2]
-
-    def report(self, i: int) -> str:
-        return self._text(i)[3]

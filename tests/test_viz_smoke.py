@@ -11,8 +11,7 @@ from dronesim.control.manual import ManualPilot
 from dronesim.firmware import FlightController, firmware_params
 
 
-@pytest.mark.parametrize("module", ["dronesim.viz.app", "dronesim.viz.hud", "dronesim.viz.drone_model",
-                                    "dronesim.viz.fleet_app", "dronesim.viz.setup_screen"])
+@pytest.mark.parametrize("module", ["dronesim.viz.app", "dronesim.viz.hud", "dronesim.viz.drone_model"])
 def test_viz_modules_import(module):
     importlib.import_module(module)
 

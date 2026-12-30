@@ -172,7 +172,7 @@ PARTS = {        # title -> its modules
     "fleet: simulation and logs": [FLEET + "simulation.py", FLEET + "motor_log.py", FLEET + "flight_log.py"],
     "viz: one drone": [f"src/dronesim/viz/{n}.py" for n in ("app", "hud", "drone_model", "transforms")],
     "viz: terrain": ["src/dronesim/viz/terrain.py"],
-    "viz: fleets": [f"src/dronesim/viz/{n}.py" for n in ("fleet_app", "setup_screen")],
+    "web: fleets": "src/dronesim/web/",
 }
 
 

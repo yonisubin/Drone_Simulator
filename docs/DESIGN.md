@@ -43,7 +43,7 @@ flowchart LR
         KB["Keyboard<br/>ManualPilot"]
         MIS["Missions<br/>MissionRunner"]
     end
-    subgraph fw["Firmware (firmware/)"]
+    subgraph fw["Firmware (firmware/, C++)"]
         direction TB
         EST["Estimator<br/>Mahony + Kalman"] --> FC["Flight controller<br/>cascaded PID"] --> MIX["Mixer"]
     end
@@ -51,7 +51,7 @@ flowchart LR
         direction TB
         MOT["Motors + battery"] --> RB["Rigid body + ground<br/>(gravity, air, wind, drag,<br/>ground effect)"] --> SENS["Sensor models"]
     end
-    VIZ["Viewer (viz/)"]
+    VIZ["Display (viz/, web/)"]
 
     inputs -- "setpoints" --> FC
     inputs -. "raw commands<br/>(RAW mode, motors: step)" .-> MOT
@@ -66,9 +66,9 @@ The code is split into three layers that mirror real hardware.
 
 **Physics** (`src/dronesim/physics/`) is the real world: the airframe as a rigid body, the motors and props, the atmosphere and wind, the ground, the battery, and the **sensor hardware**. It is the only place where the "true" state of the drone exists.
 
-**Firmware** (`src/dronesim/firmware/`) is the code that would run on the flight-controller chip: the state estimator, the PID controllers, the mixer, and the flight-mode logic.
+**Firmware** (`firmware/`, C++) is the code that would run on the flight-controller chip: the state estimator, the PID controllers, the mixer, the flight-mode logic, and the rule by which drones avoid each other. `src/dronesim/firmware/` makes it available to Python.
 
-**Viewer** (`src/dronesim/viz/`) is the 3D window and HUD. It only reads state; it never drives the simulation.
+**Display:** `src/dronesim/viz/` is the 3D window and HUD for one drone, and `src/dronesim/web/` the browser app for fleets. They only read state; they never drive the simulation.
 
 The two halves meet at one narrow boundary, `hal.py` (hardware abstraction layer):
 
@@ -104,7 +104,7 @@ every physics tick (1 kHz, dt = 1 ms):
 
 **Why 1 kHz physics?** The fastest dynamics in the model are the motors (30 ms time constant) and the attitude rate loop (about 20 rad/s bandwidth). A 1 ms step resolves both with large margin. The integrator (§4.1) then holds energy and momentum to about 1 part in a million over 10 s of tumbling.
 
-**Why 500 Hz control?** Hobby flight controllers run their inner loop at 0.5–8 kHz. 500 Hz is realistic and keeps the Python cost affordable: the full stack costs about 0.4 s of wall time per simulated second.
+**Why 500 Hz control?** Hobby flight controllers run their inner loop at 0.5–8 kHz. 500 Hz is realistic and keeps the cost affordable (§8).
 
 **Why a fixed step?** Results must not depend on the frame rate. The viewer calls `advance(real_dt)` once per frame. An accumulator turns wall-clock time (times `time_scale`) into a whole number of 1 ms ticks.
 
@@ -170,32 +170,39 @@ src/dronesim/
     payload.py       camera footprint and radio range (fleets)
   firmware/
     params.py        what the FC believes about the airframe
-    estimator.py     Mahony attitude filter + per-axis Kalman filters
-    pid.py           PID with anti-windup, filtered derivative
-    mixer.py         wrench → motor commands, with saturation priorities
-    flight_controller.py   cascaded control, flight states, Setpoint
+    bindings.cpp     the C++ firmware as Python classes (pybind11)
   fleet/
     config.py        fleet files → validated dataclasses, and back
     formations.py    slot geometry and slot assignment
     roles.py         survey, search, track (follow, circle), patrol, relay, script
     simulation.py    FleetSimulation: drones in lockstep, collisions
-    avoidance.py     drones keep a minimum distance by radio (ORCA)
+    avoidance.py     the beacons drones send each other; the rule itself is firmware
     coordinator.py   the one controller: missions, syncs, supervision
     motor_log.py     stage 1 log (motor power) and stage 2 (positions from it)
-    flight_log.py    position log and its playback
+    flight_log.py    position log
   control/
     keyboard.py      RAW per-motor keyboard control
     manual.py        ManualPilot: RAW / ANGLE / POSITION
     mission.py       Mission, Steps, MissionRunner, YAML/Python loaders
     tuning.py        live-tuning parameters (UI-independent)
-    fleet_setup.py   the setup form (UI-independent)
   viz/
     transforms.py    physics frame → Ursina frame
     drone_model.py   3D quad built from the config geometry
     hud.py           readouts and motor bars
     app.py           the viewer: scene, camera, input, panels
-    fleet_app.py     the fleet viewer
-    setup_screen.py  draws the setup form and its map
+  web/
+    form.py          a fleet as text fields, and back
+    app.py           what the page can do: edit, compute, hand out recordings
+    flight.py        a recording in the shape the page plays
+    server.py        HTTP on this computer only
+    static/          the page: plan.js + map.js, watch.js + playback.js + viewer.js + scenery.js
+firmware/            C++17, no Python in it
+  math3d             vectors, quaternions
+  estimator          Mahony attitude filter + per-axis Kalman filters
+  pid                PID with anti-windup, filtered derivative
+  mixer              wrench → motor commands, with saturation priorities
+  flight_controller  cascaded control, flight states, Setpoint
+  avoidance          drones keep a minimum distance by radio (ORCA)
 ```
 
 ---
@@ -424,7 +431,13 @@ Sensor noise and biases are seeded (`sensors.seed`), so they're reproducible.
 
 ## 5. The flight-controller firmware
 
-### 5.1 State estimation (`firmware/estimator.py`)
+**Why C++, and what kind.** Flight controllers run compiled code without an operating system, so the firmware is written the way it would be there: C++17 with fixed-size storage, no heap, no exceptions, no run-time type information, and nothing but the maths library. It compiles with `-fno-exceptions -fno-rtti` to about 31 KB. What it lacks to run on a board is what every board has its own version of: drivers for sensors, radio and motors, and the 500 Hz timer that calls `FlightController::tick`. It computes in `double`; most flight-controller chips are only fast in `float`, so that would be the first thing to change.
+
+**How Python reaches it.** `setup.py` compiles it with the binding into the module `dronesim.firmware._core` when the project is installed. Physics, missions and the coordinator stay in Python and call `tick` at every control step. A mission step sets the C++ `Setpoint` directly.
+
+**How the translation was checked.** The original was Python. Before it was deleted, its answers to recorded inputs were saved in `tests/firmware_reference.npz`, and `tests/test_firmware_reference.py` holds the C++ to them within 10⁻⁸. All six example fleets also flew to the bit the same motor commands before and after.
+
+### 5.1 State estimation (`firmware/estimator.cpp`)
 
 The FC must answer "where am I, how fast am I moving, which way is up?" from the readings in §4.8. Two cooperating filters do this.
 
@@ -465,7 +478,7 @@ This rule came from testing. With home taken from a single noisy sample, the dro
 
 In flight the estimate tracks the truth within about 1.5° of attitude, 0.1 m of height, 0.25 m horizontally, and 0.2 m/s of velocity.
 
-### 5.2 PID controllers (`firmware/pid.py`)
+### 5.2 PID controllers (`firmware/pid.cpp`)
 
 All loops use one PID implementation with the details that matter on real hardware:
 
@@ -474,7 +487,7 @@ All loops use one PID implementation with the details that matter on real hardwa
 - **Integrator clamp** (`i_limit`), plus **conditional integration**: the integrator freezes while the output is saturated in the direction that would wind it further. When the error reverses, the controller responds immediately instead of first unwinding.
 - An optional **feed-forward** input.
 
-### 5.3 The control cascade (`firmware/flight_controller.py`)
+### 5.3 The control cascade (`firmware/flight_controller.cpp`)
 
 Control is a cascade of nested loops. Each outer loop produces the setpoint for the next one inward, and each inner loop is faster than the loop outside it.
 
@@ -532,7 +545,7 @@ Circling also needs a constant centripetal acceleration, v²/r toward the centre
 3. **Takeoff:** when the pilot commands a climb.
 4. **Landing detection:** the drone wants to descend, but its vertical speed is near zero and its collective is below 60% of hover for 0.5 s. That signature only happens when something solid is underneath.
 
-### 5.4 The mixer (`firmware/mixer.py`)
+### 5.4 The mixer (`firmware/mixer.cpp`)
 
 The mixer converts "this much total thrust, this much torque on each axis" into 4 motor commands. It works in physical units. The allocation matrix B maps the 4 motor thrusts to [F_z, τ_x, τ_y, τ_z] using the same geometry as §4.2. Its pseudo-inverse gives the motor thrusts for a desired wrench, and each thrust converts to a command through the inverse static curve, u = √(T / T_max).
 
@@ -590,7 +603,7 @@ Drones that still come within one airframe width of each other lose their rotors
 
 **Scripts and no formation.** The `script` role chains places, manoeuvres and other roles into one list of ordinary mission steps. With formation type `none` there are no slots, layers or `Sync` steps: each drone's mission is take-off, task, return, landing. Paths then cross at any height, so the drones have to keep apart themselves.
 
-**Avoidance by radio** (`fleet/avoidance.py`) runs on each drone, not in a central planner. With the 5 Hz observations every drone broadcasts a beacon: position and velocity estimate, the velocity it is steering for, its goal, and its right of way. Ten times a second a `FleetRunner` computes the velocity its mission step would ask for and lets `safe_velocity` correct it. The mission steps themselves know nothing about it.
+**Avoidance by radio** (`firmware/avoidance.cpp`) runs on each drone, not in a central planner. With the 5 Hz observations every drone broadcasts a beacon: position and velocity estimate, the velocity it is steering for, its goal, and its right of way. Ten times a second the firmware's `Avoider` computes the velocity the mission step would ask for and corrects it. The mission steps themselves know nothing about it.
 - The rule is ORCA (optimal reciprocal collision avoidance, van den Berg et al. 2011) in 3D. For each other drone it gives a plane in velocity space; the allowed side keeps the pair `min_distance + 0.7 m` apart for the next 4 s if both do their share. The drone takes the allowed velocity closest to the wanted one. That small projection problem is solved exactly, with soft constraints so that an answer exists even when a drone is boxed in.
 - "Optimal" means the smallest change at each moment, not the best route overall. Flying alone is a lower bound for any avoidance method, so the time lost against it (measured in the report's results chapter) is also the most a perfect planner could still gain.
 - Shares are ½ each between equals. Otherwise the lower rank does everything: moving < working on the spot < held up for more than 10 s < can't dodge (take-off, landing, flip). Two drones with the same goal go in order of their number.
@@ -633,13 +646,13 @@ It was tested with 25 random fleets with two or three failures each. All finishe
 
 **Targets that react.** `physics/payload.MovingMarker` moves a marker step by step, because it can depend on where the drones are: it runs from a near drone, hides, and comes out again. Its randomness is seeded by the fleet, so stage 2, which has the same drone positions, repeats the same walk without logging anything extra. The position log does store where every marker was, since the replay only jumps between positions. The coordinator never learns that a target hides; it only stops getting sightings.
 
-**Speed.** Two changes made fleets about three times cheaper: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
+**Speed.** The firmware in C++ made computing a fleet's motor power about twice as fast; what is left is mostly the physics. Two earlier changes made fleets about three times cheaper: arithmetic on 3- and 4-element vectors moved from numpy to plain floats (numpy's per-call overhead was most of the run time), and fleets default to 500 Hz physics with a 250 Hz control loop. Single-drone modes keep 1000/500 Hz.
 
 **Two stages, then playback.** Fleets are never simulated while someone watches, so their size and the computer's speed don't affect what is shown. Computing has two stages:
 1. **Motor power.** `headless.FleetRun` flies the fleet with everything in the loop: sensors, estimators, controllers, coordinator. `MotorLogRecorder` stores each motor command at each control tick, plus phases, steps and role reports whenever they change.
 2. **Positions.** `PositionRun` gives those commands to the same physics with nothing else in the loop, and samples every drone's state at 25 Hz into a `FlightLog`. `motors_to_positions.py` does the same from the command line.
 
-Stage 1 already has to compute the positions, because the sensors measure them; there is no way to know the motor power without them. So stage 2 repeats the physics and adds about a third to the computing time. In return the motor log is a complete record of what was commanded, and any later question about the movement can be answered from it.
+Stage 1 already has to compute the positions, because the sensors measure them; there is no way to know the motor power without them. So stage 2 repeats the physics, which takes nearly as long as stage 1 now that the firmware costs little. In return the motor log is a complete record of what was commanded, and any later question about the movement can be answered from it.
 
 Stage 2 is open loop, and a quadcopter without feedback turns any imbalance between its motors into rotation, tilt and drift: an error of 10⁻⁷ in the power of one motor moved the demo fleet's drones 4 m off within a minute. So the repeat has to be exact:
 - Fleet simulations round commands to 16 bits before using them, as a digital ESC link would, and the log stores those same integers.
@@ -647,16 +660,22 @@ Stage 2 is open loop, and a quadcopter without feedback turns any imbalance betw
 - Collisions stop rotors regardless of the command. Stage 2 detects them again by the same rule.
 - The log also stores where stage 1 ended. If stage 2 ends more than 1 cm away, the physics code has changed since, and it says so.
 
-In the window, `ComputeScreen` runs 0.1 s of either stage per frame, so it keeps responding and the flight can be cancelled or cut short. No threads are involved. Both logs are compressed `.npz` files without pickled objects, so opening one can't run code.
+In the browser app, a thread computes either stage in slices of 0.2 s (`web/app.py`, `Job`) and looks in between whether the flight was cancelled or cut short. The page asks for its progress. Both logs are compressed `.npz` files without pickled objects, so opening one can't run code.
 
-`FleetReplay` jumps straight to a moment and interpolates between two samples (attitude as quaternions), so the cost per frame doesn't depend on playback speed, and skipping is free. Beyond eight drones the viewer draws each one as a single still mesh, names only the selected one, shortens the trails and lists eight drones at a time.
+The page downloads a whole recording and interpolates between two samples (attitude as quaternions, `playback.js`), so the cost per frame doesn't depend on playback speed, and skipping is free.
+
+**The browser app** uses Python's own web server and three.js, which is included, so it needs no further packages and no internet.
+- The page holds the form as plain text and sends all of it after each edit. Python answers with the map or with the reason why that fleet can't fly, so every rule exists once, in `fleet/config.py`.
+- The scene uses the simulator's coordinates unchanged: three.js is right-handed and doesn't mind z being up.
+- All drones are drawn with one draw call per part (instancing), so 200 of them cost about 7 ms of script per frame.
+- Other web sites open in the same browser must not reach the server: it listens only on this computer, checks the `Host` header, and takes changes only as JSON, which browsers don't let other sites send.
 
 Two parts of the plan depend on fleet size. Every drone has its own layer, so the top one of 50 works at 108 m: timeouts and the default time limit grow with the layer height, and a drone above 20 m descends to 20 m at full speed before the slow final landing.
 
 ## 6. Tools around the core
 
 - **Landscape** (`viz/terrain.py`): meadow, hills, mountains, trees, grass and sky, generated from a fixed seed, so there are no image files to ship.
-  - It is scenery only. The physics ground is the plane z = 0, so the land is exactly flat and treeless within a clear radius (100 m, or a fleet's work area plus 30 m), and tests check that.
+  - It is scenery only. The physics ground is the plane z = 0, so the land is exactly flat and treeless within a clear radius (100 m), and tests check that.
   - Sunlight and haze are baked into vertex colours instead of being computed by shaders. That is right because the sun never moves and flights stay near the middle, and it keeps drawing cheap.
 - **Telemetry** (`telemetry.py`): truth, estimate, hold targets, motor commands and RPM, wind, density, crash flag, and battery voltage, written as CSV.
   - Headless runs sample at 50 Hz of sim time.
@@ -672,7 +691,7 @@ Two parts of the plan depend on fleet size. Every drone has its own layer, so th
 
 ## 7. How correctness is established
 
-There are 300 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
+There are more than 400 tests. They check **physically meaningful outcomes**, not implementation details: free fall matches ½gt², hover thrust equals weight, ISA density matches the standard tables, a 20° roll command settles to 20°, a hovering drone in a 5 m/s wind holds position by leaning into it.
 
 Every physics or firmware feature got such a test when it was written. Many of the design decisions above were *discovered* by a test failing, then traced to a real cause:
 
@@ -688,7 +707,7 @@ Closed-loop flight tests are marked `flight`, so the fast subset runs in about a
 Visual correctness, which no unit test can check, was verified by running the viewer unattended:
 - `--keys` scripts key presses;
 - `--auto-exit --screenshot` captures a frame;
-- the screenshots were then inspected.
+- the screenshots were then inspected. The browser app was checked the same way with Playwright. Its playback maths is tested against Python's by running it in Node.js.
 
 ---
 
@@ -700,7 +719,7 @@ Visual correctness, which no unit test can check, was verified by running the vi
 - **Sensors:** GPS noise is white rather than slowly wandering. There is no sensor latency, no magnetic interference, and no vibration coupling into the IMU.
 - **The FC can't fly on three motors.** That needs a dedicated failure mode that gives up yaw control.
 - **The battery** has a linear voltage curve and no temperature effects. Battery voltage isn't one of the sensor readings, so the FC can't compensate for sag directly.
-- **Python performance:** the full stack costs about 0.17 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control) and 0.7 s for eight (500/250 Hz), measured in a Linux container. That's comfortable for flying one drone in real time, but nowhere near a compiled simulator. Fleets are computed first for that reason, and the wait grows with drones × flight time.
+- **The physics is still Python:** the full stack costs about 0.06 s of wall time per simulated second for one drone (1 kHz physics, 500 Hz control). Eight drones (500/250 Hz) cost 0.26 s for the motor power and another 0.22 s for the positions, measured in a Linux container. That's comfortable for flying one drone in real time, but nowhere near a compiled simulator. Fleets are computed first for that reason, and the wait grows with drones × flight time.
 - **Avoidance is local.** It looks 4 s ahead and doesn't plan routes, so it isn't globally optimal, and in a space too small for all drones the minimum distance could still be undercut, although no tested crowd did. Radio messages arrive instantly and are never lost within range. Falling drones are not avoided.
 - **Taking over ignores the battery** of the drone it picks, and doesn't work in a formation. Interrupted circles, flips and hovers of a script start again.
 - **Markers** react to drones by a few fixed rules and don't learn. They know nothing about drones they haven't noticed. A camera never confuses two of them, and terrain never blocks its view. A target that hides at every approach defeats the tracker for most of the time, since the drone doesn't try to stay out of its sight.

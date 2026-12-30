@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fleet simulator</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Fleet simulator</h1>
+    <nav>
+      <a href="#plan">Plan</a>
+      <a href="#watch">Watch</a>
+    </nav>
+    <div id="header-plan" class="header-tools">
+      <label class="inline">Open <select id="open-file"></select></label>
+      <button id="save" type="button">Save</button>
+      <span id="notice" role="status"></span>
+    </div>
+    <div id="header-watch" class="header-tools" hidden>
+      <label class="inline">Flight <select id="open-flight"></select></label>
+    </div>
+  </header>
+
+  <main id="plan">
+    <form id="form" autocomplete="off" spellcheck="false"></form>
+    <section id="side">
+      <div id="map-panel">
+        <svg id="map" role="img" aria-label="Map of the pads, work areas and markers"></svg>
+        <p class="map-note" id="map-note"></p>
+      </div>
+      <div id="compute" hidden>
+        <h2 id="compute-title"></h2>
+        <ol class="stages">
+          <li id="stage-1"><b>Flying the fleet</b><span></span></li>
+          <li id="stage-2"><b>Turning motor power into positions</b><span></span><progress max="1" value="0"></progress></li>
+        </ol>
+        <pre id="compute-log" tabindex="0"></pre>
+        <div class="actions">
+          <button id="stop" type="button">End the flight here and watch</button>
+          <button id="cancel" type="button">Cancel</button>
+        </div>
+      </div>
+      <div id="launch">
+        <p id="problem" role="status"></p>
+        <button id="simulate" type="button" class="primary">Simulate and watch</button>
+      </div>
+    </section>
+  </main>
+
+  <main id="watch" hidden>
+    <div id="view"></div>
+    <div id="labels"></div>
+    <p id="empty"></p>
+    <aside id="panel" hidden>
+      <p id="outcome"></p>
+      <p id="phases"></p>
+      <div id="drones"><table><tbody></tbody></table></div>
+      <section id="telemetry"></section>
+    </aside>
+    <div id="transport" hidden>
+      <button id="play" type="button" class="primary"></button>
+      <output id="clock"></output>
+      <div id="timeline">
+        <div id="losses"></div>
+        <input id="time" type="range" min="0" step="any" aria-label="Time in the flight">
+      </div>
+      <label class="inline">Speed <select id="speed"></select></label>
+      <div class="switch" role="group" aria-label="Camera">
+        <button type="button" data-camera="fleet">Whole fleet</button>
+        <button type="button" data-camera="follow">Follow</button>
+        <button type="button" data-camera="chase">Chase</button>
+      </div>
+      <label class="inline"><input id="grid" type="checkbox" checked> Grid</label>
+      <label class="inline" title="Drones are drawn larger when they are far away, so that you can see them"><input id="true-size" type="checkbox"> True size</label>
+    </div>
+  </main>
+</body>
+</html>

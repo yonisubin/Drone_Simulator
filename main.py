@@ -57,6 +57,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="drone config YAML")
     p.add_argument("--headless", action="store_true",
                    help="run without graphics, as fast as the computer can (missions and fleets)")
+    web = p.add_argument_group("fleets in the browser")
+    web.add_argument("--port", type=int, metavar="N", help="port of the local web server (default: 8000)")
+    web.add_argument("--no-browser", action="store_true", help="only print the address, don't open it")
     env = p.add_argument_group("environment overrides")
     env.add_argument("--wind", type=vec3, metavar="E,N,U", help="steady wind in m/s (world ENU)")
     env.add_argument("--gusts", type=float, metavar="SIGMA", help="gust intensity, m/s std dev")
@@ -89,8 +92,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.mode == "replay" and args.replay is None:
         p.error("--mode replay requires --replay FILE")
     if args.telemetry and args.mode in ("demo", "replay"):
-        p.error("--telemetry records manual and mission flights")
+        p.error("--telemetry records manual, mission and fleet flights")
+    if in_browser(args) and (args.auto_exit is not None or args.screenshot or args.keys):
+        p.error("--auto-exit, --screenshot and --keys only apply to the window, and fleets are shown in the browser")
+    if (args.port is not None or args.no_browser) and not in_browser(args):
+        p.error("--port and --no-browser only apply to fleets in the browser")
     return args
+
+
+def in_browser(args: argparse.Namespace) -> bool:
+    """Fleets are shown in the browser, everything else in a window."""
+    return args.mode == "fleet" and not args.headless or args.mode == "replay" and args.replay.suffix == ".npz"
 
 
 def apply_overrides(cfg: DroneConfig, args: argparse.Namespace) -> DroneConfig:
@@ -144,16 +156,14 @@ def main(argv: list[str] | None = None) -> int:
         run_viewer(sim, pilot, telemetry_path=args.telemetry, **viewer_opts)
         return 0
 
-    if args.mode == "replay" and args.replay.suffix == ".npz":
+    if args.mode == "replay" and in_browser(args):
         from dronesim.fleet.flight_log import FlightLogError, load_flight_log
-        from dronesim.viz.fleet_app import run_fleet_replay
         try:
-            log = load_flight_log(args.replay)
+            load_flight_log(args.replay)
         except (FlightLogError, OSError) as e:
             print(f"error loading flight log {args.replay}: {e}")
             return 2
-        run_fleet_replay(cfg, log, **viewer_opts)
-        return 0
+        return run_browser_app(args, base, recording=args.replay)
 
     if args.mode == "replay":
         from dronesim.replay import ReplayPilotUI, ReplaySimulation
@@ -172,9 +182,39 @@ def main(argv: list[str] | None = None) -> int:
     return run_mission(args, base)
 
 
+def fleet_config(base: DroneConfig, args: argparse.Namespace) -> DroneConfig:
+    """Without the weather, which belongs to the fleet."""
+    return replace(base, battery=replace(base.battery, enabled=True)) if args.battery else base
+
+
+def with_weather(fleet, args: argparse.Namespace):
+    """Precedence: config file < fleet file's environment block < command-line flags."""
+    given = {"wind": None if args.wind is None else list(args.wind), "gusts": args.gusts, "altitude": args.altitude}
+    return replace(fleet, environment={**fleet.environment, **{k: v for k, v in given.items() if v is not None}})
+
+
+def run_browser_app(args: argparse.Namespace, base: DroneConfig, fleet=None, recording: Path | None = None) -> int:
+    """Set up, compute and watch fleets in the browser. A fleet file starts computing at once, unless --setup."""
+    from dronesim.fleet.coordinator import build_fleet
+    from dronesim.fleet.roles import FleetConfigError
+    from dronesim.web.app import FleetApp
+    from dronesim.web.form import default_fleet
+    from dronesim.web.server import serve
+
+    try:
+        fleet, compute = with_weather(fleet or default_fleet(), args), fleet is not None and not args.setup
+    except FleetConfigError as e:
+        print(f"error: {e}")
+        return 2
+    cfg = fleet_config(base, args)
+    app = FleetApp(cfg, lambda f: build_fleet(f, cfg), FLEET_DIR, fleet=fleet,
+                   fleet_file=args.fleet.name if args.fleet else None, log_path=args.log,
+                   telemetry_path=args.telemetry, recording=recording)
+    return serve(app, args.port, open_browser=not args.no_browser, begin=(lambda: app.start(fleet)) if compute else None)
+
+
 def run_fleet(args: argparse.Namespace, base: DroneConfig) -> int:
-    from dronesim.control.fleet_setup import default_fleet
-    from dronesim.fleet.config import fleet_from_dict, load_fleet
+    from dronesim.fleet.config import load_fleet
     from dronesim.fleet.coordinator import build_fleet
     from dronesim.fleet.roles import FleetConfigError
 
@@ -184,25 +224,8 @@ def run_fleet(args: argparse.Namespace, base: DroneConfig) -> int:
         print(f"error loading fleet {args.fleet}: {e}")
         return 2
 
-    # Precedence: config file < fleet file's environment block < command-line flags.
-    # build_fleet applies the last two; only the battery switch goes into cfg here.
-    overrides = dict(wind=args.wind, gusts=args.gusts, altitude=args.altitude)
-    cfg = apply_overrides(base, argparse.Namespace(wind=None, gusts=None, altitude=None, battery=args.battery))
-
     if not args.headless:
-        from dronesim.viz.fleet_app import run_fleet_viewer
-        setup = args.setup or fleet is None
-        if setup:  # command-line weather becomes the form's starting values, so it stays editable
-            fleet = fleet or fleet_from_dict(default_fleet())
-            given = {k: list(v) if k == "wind" else v for k, v in overrides.items() if v is not None}
-            fleet = replace(fleet, environment={**fleet.environment, **given})
-            overrides = {}
-        run_fleet_viewer(fleet, lambda f: build_fleet(f, cfg, **overrides), cfg, setup=setup,
-                         log_path=args.log,
-                         fleet_dir=FLEET_DIR, fleet_file=args.fleet.name if args.fleet else None,
-                         telemetry_path=args.telemetry, auto_exit=args.auto_exit,
-                         screenshot=args.screenshot, key_script=args.keys)
-        return 0
+        return run_browser_app(args, base, fleet)
 
     from dronesim.fleet.config import SMALL_FLEET
     from dronesim.fleet.flight_log import default_log_path
@@ -210,7 +233,7 @@ def run_fleet(args: argparse.Namespace, base: DroneConfig) -> int:
     from dronesim.headless import FleetRun
     from dronesim.telemetry import fleet_recorders, write_fleet_csvs
 
-    sim, coordinator = build_fleet(fleet, cfg, **overrides)
+    sim, coordinator = build_fleet(with_weather(fleet, args), fleet_config(base, args))
     # A CSV per drone is handy for a few drones, but only clutter for a crowd: then only on request.
     want_csvs = args.telemetry is not None or len(fleet.drones) <= SMALL_FLEET
     recorders = fleet_recorders(sim, coordinator) if want_csvs else []

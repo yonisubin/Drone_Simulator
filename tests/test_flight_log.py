@@ -13,11 +13,12 @@ from dronesim.config import load_config
 from dronesim.fleet.config import fleet_from_dict, load_fleet
 from dronesim.fleet.coordinator import build_fleet
 from dronesim.fleet.flight_log import (
-    FleetReplay,
+    POSITION,
+    QUAT,
     FlightLogError,
-    ReplayCoordinator,
     default_log_path,
     load_flight_log,
+    states_at,
 )
 from dronesim.fleet.motor_log import (
     MotorLogRecorder,
@@ -126,39 +127,11 @@ def test_the_two_logs_never_overwrite_each_other():
 
 def test_playback_matches_the_flight_at_every_moment(flight):
     truth, log = flight
-    replay = FleetReplay(CFG, log)
     for t, positions, quats in truth[::7]:
-        replay.seek(t)
-        assert replay.positions == pytest.approx(positions, abs=0.005)
-        for drone, quat in zip(replay.sims, quats):
-            assert abs(drone.world.drone.state.quat @ quat) > 0.9999
+        states = states_at(log, t)
+        assert states[:, POSITION] == pytest.approx(positions, abs=0.005)
+        assert (np.abs(np.sum(states[:, QUAT] * quats, axis=1)) > 0.9999).all()
     assert positions[:, 2].min() > 3.0  # it did fly
-
-
-def test_playback_follows_the_clock_and_stops_at_the_end(flight):
-    replay = FleetReplay(CFG, flight[1])
-    replay.time_scale = 4.0
-    replay.advance(0.25)
-    assert replay.time == pytest.approx(1.0)
-    replay.paused = True
-    replay.advance(0.25)
-    assert replay.time == pytest.approx(1.0)
-    replay.paused = False
-    for _ in range(100):
-        replay.advance(0.25)
-    assert replay.time == replay.duration and ReplayCoordinator(replay).finished
-    replay.reset()
-    assert replay.time == 0.0 and replay.positions[:, 2] == pytest.approx([0, 0], abs=1e-3)
-
-
-def test_playback_knows_what_each_drone_was_doing(flight):
-    replay = FleetReplay(CFG, flight[1])
-    coordinator = ReplayCoordinator(replay)
-    assert coordinator.phases == ["waiting"] * 2 and coordinator.lost == {}
-    replay.seek(4.0)
-    assert coordinator.phases == ["take-off"] * 2 and coordinator.step_text(0)
-    replay.seek(99.0)
-    assert coordinator.lost == {1: "test"}
 
 
 def test_every_example_fleet_survives_being_stored_in_a_log(tmp_path):

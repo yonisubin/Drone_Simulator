@@ -31,7 +31,7 @@ from dronesim.fleet.roles import (
 )
 from dronesim.physics.payload import Marker, footprint_radius
 
-SMALL_FLEET = 8          # up to this many drones are drawn in full detail and get a CSV each
+SMALL_FLEET = 8          # up to this many drones get a CSV each without asking for it
 MIN_SPACING = 2.0        # m, between formation slots and between pads
 MIN_LAYER_SPACING = 1.5  # m, between the altitude layers used while the formation is split
 NO_FORMATION = "none"     # formation type: every drone flies on its own from take-off to landing

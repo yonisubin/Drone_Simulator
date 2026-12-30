@@ -572,10 +572,9 @@ class Coordinator:
                             role.sighting(obs.t, name, self.world_estimate(i)[:2] + offset)
 
 
-def build_fleet(fleet: FleetConfig, cfg: DroneConfig, **overrides) -> tuple[FleetSimulation, Coordinator]:
-    """Everything needed to fly `fleet`. overrides: wind, gusts, altitude (win over the fleet file)."""
+def build_fleet(fleet: FleetConfig, cfg: DroneConfig) -> tuple[FleetSimulation, Coordinator]:
+    """Everything needed to fly `fleet`. Its weather wins over the config's."""
     cfg = with_environment(cfg, **fleet.environment)
-    cfg = with_environment(cfg, **overrides)
     cfg = replace(cfg, sim=replace(cfg.sim, physics_hz=fleet.physics_hz, firmware_hz=fleet.firmware_hz))
     coordinator = Coordinator(fleet, cfg)
     sim = FleetSimulation(cfg, coordinator.runners, coordinator.pads, coordinator, markers=fleet.markers,

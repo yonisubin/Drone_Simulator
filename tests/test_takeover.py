@@ -6,7 +6,6 @@ import pytest
 from dronesim.config import load_config
 from dronesim.fleet.config import FleetConfigError, fleet_from_dict, fleet_to_dict
 from dronesim.fleet.coordinator import build_fleet
-from dronesim.fleet.flight_log import FleetReplay
 from dronesim.fleet.motor_log import MotorLogRecorder, PositionRun
 from dronesim.fleet.roles import RoleContext, _middle, make_role
 from dronesim.headless import FleetRun
@@ -310,8 +309,6 @@ def test_a_target_that_hides_is_repeated_exactly_and_shown_in_the_replay():
     assert run.end_error == 0.0
     assert [(*m.position, m.hidden) for m in run.sim.targets] == [(*m.position, m.hidden) for m in sim.targets]
     log = run.log()
-    hidden = log.t[log.targets[:, 0, 2] > 0]
+    hidden = np.flatnonzero(log.targets[:, 0, 2])
     assert len(hidden)
-    replay = FleetReplay(load_config(), log)
-    replay.seek(float(hidden[len(hidden) // 2]))
-    assert replay.targets[0] == pytest.approx([3, 16, 1])
+    assert log.targets[hidden[len(hidden) // 2], 0] == pytest.approx([3, 16, 1])
