@@ -1,18 +1,20 @@
-"""Builds docs/repo_map.html, the map of every module, class and function and who uses whom.
+"""Builds docs/REPO_MAP.md: Mermaid diagrams of the modules, classes and functions and who uses whom.
 
     python docs/repo_map/build.py                       (needs `pip install jedi`; about 1 minute)
     python docs/repo_map/build.py trace main.py ...     run a program and add the calls it makes to traced.json
 
 Links come from two places: jedi reads the code, and traced.json holds calls that were seen while the
-program ran, which finds the ones hidden behind protocols and lists of steps. Commit first: the page
-links to lines on GitHub at the current commit.
+program ran, which finds the ones hidden behind protocols and lists of steps.
+
+Thick arrow = creates, thin = calls, dotted = is a kind of. Left out so that the rest can be seen: private
+functions, input checks, exceptions, uses of data only, everything to EVERYWHERE, arrows between modules that
+follow from others, and calls to a subclass by something that already calls its base class.
 """
 
 import ast
 import json
 import re
 import runpy
-import subprocess
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -26,7 +28,6 @@ FILES = sorted([*ROOT.glob("src/dronesim/**/*.py"), *ROOT.glob("*.py")])
 MEANS = {"run": ["MissionRunner"], "fc": ["FlightController"], "ctx": ["RoleContext"], "role": ["Role", "Track", "Script"],
          "fleet": ["FleetConfig"], "sim": ["Simulation", "FleetSimulation"], "world": ["PhysicsWorld"],
          "state": ["RigidBodyState"], "est": ["Estimate"], "estimate": ["Estimate"], "mission": ["Mission"]}
-REPO = "https://github.com/yonisubin/Drone_Simulator/blob"
 
 
 def first_line(node) -> str:
@@ -109,7 +110,7 @@ def trace(argv: list[str]) -> None:
     seen = set()
 
     def profile(frame, event, _):
-        if event != "call":
+        if event != "call" or "<" in frame.f_code.co_qualname:     # inline and nested functions
             return
         at = []
         for code, line in ((frame.f_code, frame.f_code.co_firstlineno), (frame.f_back and frame.f_back.f_code, frame.f_back and frame.f_back.f_lineno)):
@@ -155,20 +156,97 @@ def build() -> None:
         grouped[a, to].add((how, what))
     links = [[a, b, sorted(map(list, how))] for (a, b), how in sorted(grouped.items())]
 
-    tests = {}
-    for file in sorted(ROOT.glob("tests/*.py")):
-        used = {f"src/{n.module.replace('.', '/')}.py" for n in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
-                if isinstance(n, ast.ImportFrom) and n.module and n.module.startswith("dronesim")}
-        tests[file.name] = [first_line(ast.parse(file.read_text(encoding="utf-8"))), sorted(used & set(OUTLINES))]
-    page = (HERE / "template.html").read_text(encoding="utf-8")
-    names = {q.split(":")[1] for q in exists}
-    unknown = [n for n in re.findall(r'data-q="([^"]+)"', page) if n not in names]
-    assert not unknown, f"template.html names code that no longer exists: {unknown}"
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    data = {"modules": [m for m in OUTLINES.values() if m["k"]], "links": links, "tests": tests, "url": f"{REPO}/{commit}/"}
-    page = page.replace("/*DATA*/null", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
-    (HERE.parent / "repo_map.html").write_text(page, encoding="utf-8")
-    print(f"{len(data['modules'])} modules, {sum(len(m['c']) for m in data['modules'])} classes, {len(links)} links")
+    (HERE.parent / "REPO_MAP.md").write_text(draw(links), encoding="utf-8")
+    print(f"{len(CLASSES)} classes, {len(links)} links")
+
+
+# Used nearly everywhere, so arrows to them would hide the rest.
+EVERYWHERE = {"src/dronesim/config.py", "src/dronesim/math3d.py", "src/dronesim/hal.py"}
+FLEET = "src/dronesim/fleet/"
+PARTS = {        # title -> its modules
+    "programs": ["main.py", "motors_to_positions.py", "plot_flight.py"],
+    "simulation loop": [f"src/dronesim/{n}.py" for n in ("sim", "headless", "telemetry", "replay", "plotting")],
+    "physics": "src/dronesim/physics/", "firmware": "src/dronesim/firmware/", "control": "src/dronesim/control/",
+    "fleet: files and roles": [FLEET + "config.py", FLEET + "roles.py"],
+    "fleet: coordinator": [FLEET + "coordinator.py", FLEET + "avoidance.py", FLEET + "formations.py"],
+    "fleet: simulation and logs": [FLEET + "simulation.py", FLEET + "motor_log.py", FLEET + "flight_log.py"],
+    "viz: one drone": [f"src/dronesim/viz/{n}.py" for n in ("app", "hud", "drone_model", "transforms")],
+    "viz: terrain": ["src/dronesim/viz/terrain.py"],
+    "viz: fleets": [f"src/dronesim/viz/{n}.py" for n in ("fleet_app", "setup_screen")],
+}
+
+
+def shown(key: str) -> bool:
+    """Not helpers: private functions, functions that check input, exceptions."""
+    path, name = key.split(":")
+    if path in EVERYWHERE or name.endswith("Error") or name in ("number", "point", "points", ""):
+        return False
+    return name in CLASSES or not name.startswith("_")
+
+
+def draw(links: list) -> str:
+    """The modules, who creates whom, then each part with its classes [boxes] and functions (rounded)."""
+    whole = lambda key: key.split(".py:")[0] + ".py:" + key.split(".py:")[1].split(".")[0]
+    makes, uses, based = set(), set(), set()
+    for a, b, how in links:
+        a, how = whole(a), {h for h, _ in how}
+        if a == b or not (shown(a) and shown(b)):
+            continue
+        path, name = a.split(":")
+        if any(b.split(":")[1] in c["b"] for c in OUTLINES[path]["c"] if c["n"] == name):
+            based.add((a, b))
+        elif "makes" in how:
+            makes.add((a, b))
+        elif "calls" in how:
+            uses.add((a, b))
+    uses -= makes
+
+    def bases(name: str) -> set:
+        own = {b for c in OUTLINES[CLASSES[name][0]]["c"] if c["n"] == name for b in c["b"] if b in CLASSES}
+        return own.union(*map(bases, own))
+
+    called = {(a, b.split(":")[1]) for a, b in uses | makes}
+    uses = {(a, b) for a, b in uses if b.split(":")[1] not in CLASSES
+            or not any(a.split(":")[1] == c or (a, c) in called for c in bases(b.split(":")[1]))}
+    ids: dict[str, str] = {}
+    ident = lambda key: ids.setdefault(key, f"n{len(ids)}")
+    node = lambda key: f'{ident(key)}["{key.split(":")[1]}"]' if key.split(":")[1] in CLASSES else f'{ident(key)}(["{key.split(":")[1]}"])'
+
+    def diagram(title: str, groups: dict, edges: list) -> list[str]:
+        out = ["", f"## {title}", "", "```mermaid", "flowchart LR"]
+        for name, members in groups.items():
+            out += [f'  subgraph {ident(title + name)}["{name}"]', *(f"    {m}" for m in members), "  end"]
+        return out + [f"  {ident(a)} {arrow} {ident(b)}" for a, b, arrow in edges] + ["```"]
+
+    paths = [p for p, m in OUTLINES.items() if (m["c"] or m["f"]) and p not in EVERYWHERE]
+    imports = {p: set() for p in paths}
+    for p in paths:
+        for n in ast.walk(ast.parse((ROOT / p).read_text(encoding="utf-8"))):
+            if isinstance(n, (ast.Import, ast.ImportFrom)):
+                for name in [n.module] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names]:
+                    target = next((q for q in (f"src/{str(name).replace('.', '/')}.py", f"{name}.py") if q in imports), None)
+                    if target:
+                        imports[p].add(target)
+
+    def reach(p: str) -> set:
+        return set().union(*({q} | reach(q) for q in imports[p])) if imports[p] else set()
+
+    direct = [(p, q, "-->") for p in paths for q in sorted(imports[p])      # what follows from other arrows is left out
+              if not any(q in reach(r) for r in imports[p] - {q})]
+    folder = lambda p: p.rpartition("/")[0].removeprefix("src/") or "programs"
+    text = ["# Repo map"] + diagram("modules", {d: [f'{ident(p)}["{Path(p).name}"]' for p in paths if folder(p) == d]
+                                                 for d in dict.fromkeys(map(folder, paths))}, direct)
+    for title, part in PARTS.items():
+        inside = [p for p in paths if (p.startswith(part) if isinstance(part, str) else p in part)]
+        edges = [(a, b, arrow) for pairs, arrow in ((based, "-.->"), (makes, "==>"), (uses, "-->"))
+                 for a, b in sorted(pairs) if a.split(":")[0] in inside]
+        groups = {Path(p).name: [node(f"{p}:{x['n']}") for x in OUTLINES[p]["c"] + OUTLINES[p]["f"] if shown(f"{p}:{x['n']}")]
+                  for p in inside}
+        for b in sorted({b for _, b, _ in edges if b.split(":")[0] not in inside}):
+            path = b.split(":")[0]
+            groups.setdefault(path.removeprefix("src/dronesim/"), []).append(node(b))
+        text += diagram(title, groups, edges)
+    return "\n".join(text) + "\n"
 
 
 if __name__ == "__main__":

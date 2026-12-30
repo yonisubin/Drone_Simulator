@@ -25,7 +25,7 @@ The project is built in stages, following the plan in `docs/PLAN.md`.
   - `make_figures.py fleet_cost` measures wall time, so run it with nothing else running. Its numbers belong to whichever machine ran it, and the Performance section names that machine.
   - The report quotes test counts per module and in total (Results chapter, abstract, conclusion, appendix); recount them with `pytest --collect-only -q` when tests are added.
   - Copy `main.pdf` to `docs/Drone_Sim_Report.pdf` after rebuilding.
-- `docs/repo_map.html` is the clickable map of all modules, classes and functions and who uses whom. It is generated: change `docs/repo_map/template.html` (wording, layout) or the code, commit, then run `python docs/repo_map/build.py` (needs `pip install jedi`, about 20 s). Its docstring explains `traced.json`.
+- `docs/REPO_MAP.md` holds Mermaid diagrams of the modules, classes and functions and who uses whom. It is generated: after changing the code run `python docs/repo_map/build.py` (needs `pip install jedi`, about 20 s). Its docstring explains the arrows and `traced.json`. New modules go into `PARTS`.
 - `docs/DESIGN.md` explains the architecture, the design decisions and the physics and control equations.
   - Update it when you change a model, a loop structure, or a default that it quotes; it cites config values and measured results.
   - Its mermaid diagrams can be checked with `npx @mermaid-js/mermaid-cli -i docs/DESIGN.md -o .scratch/x.md`.
